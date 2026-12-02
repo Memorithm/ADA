@@ -59,7 +59,8 @@ jobs:
   miri:
     name: miri
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    # Full workspace Miri can exceed two hours on hosted runners; keep every test.
+    timeout-minutes: 240
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - uses: dtolnay/rust-toolchain@fa04a1451ff1842e2626ccb99004d0195b455a88
