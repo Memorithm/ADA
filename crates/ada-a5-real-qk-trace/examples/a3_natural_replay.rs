@@ -160,7 +160,7 @@ fn main() -> ExitCode {
                     max_ratio_err_to_cert = max_ratio_err_to_cert.max(err / cert);
                 }
             };
-            let (no, no_cost) = match certified_norm_order_softmax_accounted(
+            let (order_out, order_cost) = match certified_norm_order_softmax_accounted(
                 &record.query,
                 &record.keys,
                 d,
@@ -173,8 +173,12 @@ fn main() -> ExitCode {
                     return ExitCode::from(1);
                 }
             };
-            check("norm_order", &no.probabilities, no.certified_l1_bound);
-            let frac = no_cost.query_time_key_rows_read as f64 / n as f64;
+            check(
+                "norm_order",
+                &order_out.probabilities,
+                order_out.certified_l1_bound,
+            );
+            let frac = order_cost.query_time_key_rows_read as f64 / n as f64;
             rows.entry(("norm_order".into(), layer, ei))
                 .or_default()
                 .push(frac);
@@ -182,7 +186,7 @@ fn main() -> ExitCode {
                 .or_default()
                 .push(frac);
 
-            let (ns, ns_cost) = match certified_norm_sum_softmax_accounted(
+            let (sum_out, sum_cost) = match certified_norm_sum_softmax_accounted(
                 &record.query,
                 &record.keys,
                 d,
@@ -195,8 +199,12 @@ fn main() -> ExitCode {
                     return ExitCode::from(1);
                 }
             };
-            check("norm_sum", &ns.probabilities, ns.certified_l1_bound);
-            let frac = ns_cost.query_time_key_rows_read as f64 / n as f64;
+            check(
+                "norm_sum",
+                &sum_out.probabilities,
+                sum_out.certified_l1_bound,
+            );
+            let frac = sum_cost.query_time_key_rows_read as f64 / n as f64;
             rows.entry(("norm_sum".into(), layer, ei))
                 .or_default()
                 .push(frac);
