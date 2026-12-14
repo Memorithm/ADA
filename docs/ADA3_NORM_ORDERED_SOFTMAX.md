@@ -82,3 +82,26 @@ claim (MIPS norm-ordering is a classical idea; prior-art review needed).
    buckets) to combine norm order with direction bounds.
 2. Test on real Q/K traces when available.
 3. Adaptive witnesses; thresholded/sorted-tail on exact scores.
+
+## Natural-trace replay (Qwen3-0.6B, A3-E1)
+
+Setup: Qwen3-0.6B (revision `c1899de2`), 16 WikiText-2 validation samples
+(frozen E4 row intervals), layers 0/13/27, Q heads 0/5/10/15, query positions
+63/127/255/511 → 768 records with 64–512 visible keys, `d = 128`, post-QK-norm
+post-RoPE vectors; ε ∈ {1e-2, 1e-4}. Provenance, hashes and the full table:
+`evidence/a3-certified-softmax/e1-natural-replay-qwen3/`. Replay:
+`cargo run --release -p ada-a5-real-qk-trace --example a3_natural_replay -- TRACE`.
+Certificate soundness held on all 9216 checked cases (observed L1 ≤ certificate ≤ ε).
+Measured trace geometry: logit std 2.2–2.9 (mean per layer); key-norm
+coefficient of variation 0.27 / 0.05 / 0.12 (layers 0/13/27); the Cauchy–Schwarz
+logit bound `scale·‖q‖·max‖k‖` exceeds the true max logit by a median 678 / 35 /
+98 logits.
+
+Result (**negative on this slice**): Norm-ordered early termination read **100 % of key rows** on
+every record at both ε (mean and median rows fraction 1.0000 in every layer).
+The Cauchy–Schwarz norm bound is tens to hundreds of logits above the real
+maximum, so no norm-ordered tail can ever be certified negligible; Qwen3's
+Q/K RMS normalization also leaves little norm spread (CV 0.05–0.27). The
+synthetic gains above depended on log-normal key norms that this model does
+not exhibit. Scope: one small model, 3 layers × 4 heads, n ≤ 512, prefill
+captures; other models/longer contexts untested.

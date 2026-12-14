@@ -86,6 +86,7 @@ name = "ada-a5-real-qk-trace"
 version = "0.1.0"
 dependencies = [
  "ada-a2-k-first-v-late",
+ "ada-a3-certified-softmax",
  "ada-a4-entmax-bnb",
  "ada-a4-qk-box",
  "ada-a5-content-aware-bounds",

@@ -15,3 +15,6 @@ ada-a5-hierarchical-bounds = { path = "../ada-a5-hierarchical-bounds" }
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+ada-a3-certified-softmax = { path = "../ada-a3-certified-softmax" }
