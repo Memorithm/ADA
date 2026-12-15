@@ -193,3 +193,30 @@ fn documents_no_automatic_flat_graduation_conversion() {
     let exports = module_path!();
     assert!(exports.contains("graduation"));
 }
+
+#[test]
+fn canonical_json_rejects_non_canonical_spellings() {
+    let record = SemanticQualificationRecord::new(valid_spec()).expect("valid fixture");
+    let json = record.to_canonical_json();
+    assert_eq!(
+        SemanticQualificationRecord::from_canonical_json(&json).expect("canonical"),
+        record
+    );
+
+    let variants = [
+        format!(" {json}"),
+        format!("{json}\n"),
+        json.replacen("\":", "\": ", 1),
+        json.replacen('{', "{ ", 1),
+    ];
+    for variant in variants {
+        assert_ne!(variant, json);
+        assert_eq!(
+            SemanticQualificationRecord::from_canonical_json(&variant),
+            Err(SemanticQualificationError::MalformedJson(
+                "text is not in canonical form".into()
+            )),
+            "{variant}"
+        );
+    }
+}
