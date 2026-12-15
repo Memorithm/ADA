@@ -65,3 +65,38 @@ removes the gain, and the distance overhead makes it slightly worse than dense.
 Real decode query autocorrelation is unmeasured (no Q traces here), as are
 peakedness and hardware. Next: measure real Q drift/peakedness; per-layer
 anchors with lower bounds for exact-pruned keys.
+
+## Natural-trace replay (Qwen3-0.6B decoding, A3-E5)
+
+The "unmeasured" items of the verdict above were measured on one small natural
+capture. A deterministic CPU greedy-decoding capture of Qwen3-0.6B (revision
+`c1899de2`, bf16, single thread, `torch.use_deterministic_algorithms(True)`)
+was taken on the first four prompts of the frozen WikiText-2 slice: 128-token
+prompt, 48 greedy steps, layers 0/13/27, query heads 0/5/10/15, the new query
+and the full cached keys stored per step in the unchanged ADAQK01 format (2304
+records, n = 129-176, d = 128; `tools/capture_qwen3_decode.py`). Three
+single-thread captures were byte-identical (SHA-256 `d05008cc…`); an
+8-thread control was not (different K bytes at layers 13/27 and a different
+greedy continuation for three of four prompts). Provenance and hashes:
+`evidence/a3-certified-softmax/e5-natural-decode-qwen3-e/`; replay:
+`cargo run --release -p ada-a5-real-qk-trace --example a3_natural_replay_e -- TRACE`.
+
+Result (**negative on this capture**): 4608 checked cases (48 sequences × 48
+steps × ε ∈ {1e-2, 1e-4}), 0 violations, 0 step failures. Steps 1-47 (anchors
+present):
+
+| ε | rows completed (mean / min) | MACs / dense (mean / max) | steps below dense |
+|---|---|---|---|
+| 1e-2 | 1.0000 / 0.994 | 1.0066 / 1.012 | 0 of 2256 |
+| 1e-4 | 1.0000 / 1.000 | 1.0066 / 1.008 | 0 of 2256 |
+
+Measured query drift between consecutive decode steps of one head: mean
+relative step ‖q_t − q_(t−1)‖/‖q_t‖ = 0.76 / 0.62 / 0.36 and mean cosine
+0.71 / 0.80 / 0.94 for layers 0 / 13 / 27, i.e. at or above the synthetic
+drift (≥ 0.3) where the table above already shows no gain. Practically every
+key is re-completed at every step, so each step pays dense plus one anchor
+distance (about 1/n of dense).
+
+Scope: one small model, 4 prompts of 128 tokens, 48 greedy steps (n ≤ 176),
+3 layers × 4 heads, CPU bf16, one host; longer contexts, sampling, per-layer
+anchor variants and other models untested.

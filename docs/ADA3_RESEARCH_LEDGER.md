@@ -74,7 +74,7 @@ slice already exist, but the raw traces are not stored in this repository, so
 the A3 mechanisms have not been replayed on them. Since then, PR #86 replayed three of them on a regenerated capture of that slice (see "Natural-trace replay (A3-E1, PR #86)" below). Replaying the two most
 promising mechanisms (`reduced_rank`, `norm_order` + `norm_sum`) on a frozen
 natural slice was the natural next evidence step; PR #86 did it (results below).
-Four more were replayed in A3-E2, five more in A3-E3 and five more in A3-E4 (below); the one remaining mechanism, `temporal_anchor`, needs decode-step captures and has not been replayed on natural traces.
+Four more were replayed in A3-E2, five more in A3-E3 and five more in A3-E4, and the last one, `temporal_anchor`, in A3-E5 on a deterministic greedy-decoding capture (below); all eighteen have now been replayed on natural traces.
 
 ## Natural-trace replay (A3-E1, PR #86)
 
@@ -156,6 +156,25 @@ carry the details.
 - Scope limits: one small model, 3 layers x 4 heads, n <= 512, prefill captures; PCA bases are fitted on each record's own keys; budgets and (rho, tau, leaf, m) values were a small fixed grid and not tuned; longer contexts, decode steps and other models untested.
 
 With A3-E1 to A3-E4, seventeen of the eighteen mechanisms have been replayed on a natural slice (all except `temporal_anchor`, which needs decode-step captures). None shows a net MAC or row saving averaged over this slice; the below-dense cells that exist are the exp-count and token-count of the score-level mechanisms (which still pay all dots, A3-E3), one layer-level cell of `quant_screen` (A3-E2) and one loose-budget cell of `value_radius` (this part).
+
+## Natural decoding replay, part 5 (A3-E5)
+
+Scope: a new deterministic CPU greedy-decoding capture (Qwen3-0.6B revision
+`c1899de2`, bf16, eager attention; first four prompts of the A3-E1 WikiText-2
+slice truncated to 128 tokens; 48 greedy steps; layers 0/13/27, query heads
+0/5/10/15; 2304 ADAQK01 records, one per decode step, n = 129-176, d = 128);
+epsilon in {1e-2, 1e-4}; logical costs only; no wall-clock, hardware,
+usefulness or novelty claim. The ADAQK01 format represents decoding unchanged
+(one record per step, `key_count = query_position + 1`). Provenance, hashes and
+full tables: `evidence/a3-certified-softmax/e5-natural-decode-qwen3-e/`.
+
+- Reproducibility: with one intra-op and one inter-op thread, single-threaded OpenMP/MKL and `torch.use_deterministic_algorithms(True)`, three captures were byte-identical (trace SHA-256 `d05008ccec35c05f0d54cf71f085dd676579927e8c62583ba638deae34c5d2b7`). An 8-thread control on the same host was not (`b142c619…`): K differs in 87-89 % of entries at layers 13/27 already at the first decode step and the greedy continuation diverges for three of four prompts. Only one host and torch build were tested.
+- The trace passes `validate_unique_record_identities` (#112); cached keys of consecutive steps are bit-identical prefixes.
+- Soundness: 4608 checked cases, 0 violations, 0 step failures (also on the 8-thread control).
+- `temporal_anchor`: NEGATIVE on this capture. With anchors present (steps 1-47) mean rows completed 1.0000 at both epsilon (minimum 0.994), mean MACs / dense 1.0066 (maximum 1.012), no step below dense. Measured relative query step between consecutive decode steps: 0.76 / 0.62 / 0.36 (layers 0/13/27), above the 0.3 at which the synthetic study already lost the gain.
+- Scope limits: one small model, 4 prompts, 48 greedy steps, n <= 176, 3 layers x 4 heads, CPU bf16, one host; longer contexts, sampling and other models untested.
+
+With A3-E1 to A3-E5, all eighteen mechanisms have been replayed on natural Qwen3-0.6B traces (seventeen on the prefill slice, `temporal_anchor` on the decoding capture). None shows a net MAC or row saving averaged over its slice; the below-dense cells that exist are the exp-count and token-count of the score-level mechanisms (which still pay all dots, A3-E3), one layer-level cell of `quant_screen` (A3-E2) and one loose-budget cell of `value_radius` (A3-E4).
 
 ## Maintenance
 
