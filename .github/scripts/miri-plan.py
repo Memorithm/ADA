@@ -27,10 +27,29 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 MAX_SHARDS = 3
-# Crates whose Miri time dominates are split into this many test-module groups, plus one
+# Crates whose Miri time dominates are split into test-module groups, plus one
 # remainder job that runs everything the groups did NOT name (--skip), so no test can be lost even
 # if a module is added or renamed (lib.rs tests, integration tests, doc tests).
-SPLIT_CRATES = {"ada-a3-certified-softmax": 4}
+#
+# Measured on the CI runner (seconds of Miri test time per module, run 49429561559, #88):
+#   reduced_rank 2759 (one test, witness_wins_on_hidden_low_rank_structure, is ~2690 s),
+#   proj_order 342, quant_screen 216, value_radius 181, cone_bucket 163, pca_rotate 136,
+#   cone_tree 103, two_stage 93, holder 78, norm_sum 47, norm_order 45, centered 41,
+#   split_dim 22, qk_box 15, two_stat 8, block_sparse 5, qk_hierarchy 4, temporal_anchor 4.
+# Balancing by #[test] count put reduced_rank together with three other modules in a 48 min shard.
+MODULE_SECONDS = {
+    "ada-a3-certified-softmax": {
+        "reduced_rank": 2759, "proj_order": 342, "quant_screen": 216, "value_radius": 181,
+        "cone_bucket": 163, "pca_rotate": 136, "cone_tree": 103, "two_stage": 93,
+        "holder": 78, "norm_sum": 47, "norm_order": 45, "centered": 41,
+        "split_dim": 22, "qk_box": 15, "two_stat": 8, "block_sparse": 5,
+        "qk_hierarchy": 4, "temporal_anchor": 4,
+    }
+}
+# Target seconds per module group; the group count follows from the measured total.
+SPLIT_TARGET_SECONDS = 1100
+SPLIT_MAX_GROUPS = 6
+SPLIT_CRATES = ("ada-a3-certified-softmax",)
 # Seconds of Miri time per crate when known (see .github/miri-weights.json); missing crates
 # fall back to a weight derived from the number of #[test] functions.
 WEIGHTS_FILE = ROOT / ".github" / "miri-weights.json"
@@ -119,30 +138,51 @@ def weight_of(name, pkgs, table):
     return 5.0 + 4.0 * tests
 
 
-def module_groups(name, pkgs, groups):
-    """Split a crate's src/*.rs modules into balanced groups by #[test] count."""
+def module_weights(name, pkgs):
+    """Seconds per module: measured when known, else derived from the #[test] count."""
     src = Path(pkgs[name]["manifest_path"]).parent / "src"
-    counts = {}
+    known = MODULE_SECONDS.get(name, {})
+    weights = {}
     for f in sorted(src.glob("*.rs")):
         if f.stem in ("lib", "main"):
             continue
-        counts[f.stem] = len(re.findall(r"#\[test\]", f.read_text(errors="ignore")))
-    bins = [[0, []] for _ in range(groups)]
-    for mod, c in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0])):
-        lightest = min(bins, key=lambda b: b[0])
-        lightest[0] += c
-        lightest[1].append(mod)
-    return [sorted(b[1]) for b in bins if b[1]]
+        tests = len(re.findall(r"#\[test\]", f.read_text(errors="ignore")))
+        weights[f.stem] = float(known.get(f.stem, 5.0 + 4.0 * tests))
+    return weights
+
+
+def module_groups(name, pkgs):
+    """Split a crate's src/*.rs modules into groups balanced by measured Miri seconds.
+
+    A module heavier than the target gets a group of its own; the others are packed
+    greedily (longest first) into the remaining groups.
+    """
+    weights = module_weights(name, pkgs)
+    if not weights:
+        return []
+    total = sum(weights.values())
+    groups = max(1, min(SPLIT_MAX_GROUPS, -(-int(total) // SPLIT_TARGET_SECONDS)))
+    heavy = sorted((m for m, w in weights.items() if w > SPLIT_TARGET_SECONDS), key=lambda m: -weights[m])
+    light = sorted((m for m in weights if m not in heavy), key=lambda m: (-weights[m], m))
+    result = [[m] for m in heavy]
+    slots = max(1, groups - len(heavy)) if light else 0
+    bins = [[0.0, []] for _ in range(slots)]
+    for m in light:
+        b = min(bins, key=lambda b: b[0])
+        b[0] += weights[m]
+        b[1].append(m)
+    result += [sorted(b[1]) for b in bins if b[1]]
+    return result
 
 
 def shard(selected, pkgs, table):
     include = []
     rest = set(selected)
-    for name, groups in SPLIT_CRATES.items():
+    for name in SPLIT_CRATES:
         if name not in rest:
             continue
         rest.discard(name)
-        mods = module_groups(name, pkgs, groups)
+        mods = module_groups(name, pkgs)
         for i, group in enumerate(mods):
             filters = " ".join(f"{m}::" for m in group)
             include.append({"name": f"{name} part {i + 1}", "packages": f"-p {name} -- {filters}"})
