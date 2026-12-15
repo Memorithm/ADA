@@ -381,4 +381,112 @@ mod tests {
         assert_eq!(config.shapes[0].seq_len, 128);
         assert_eq!(config.shapes[3].iterations, 8);
     }
+
+    #[test]
+    fn median_is_the_upper_middle_sample_regardless_of_input_order() {
+        assert_eq!(median(vec![5]), 5);
+        assert_eq!(median(vec![3, 1, 2]), 2);
+        assert_eq!(median(vec![4, 1, 3, 2]), 3);
+        assert_eq!(median(vec![7, 7, 7]), 7);
+        assert_eq!(median(vec![u128::MAX, 0, 1]), 1);
+    }
+
+    #[test]
+    fn p95_uses_nearest_rank_and_stays_in_bounds() {
+        assert_eq!(p95(vec![42]), 42);
+        assert_eq!(p95(vec![2, 1]), 2);
+        // 21 samples (the default round count): rank = ceil(19.95) = 20.
+        let samples: Vec<u128> = (1..=21).rev().collect();
+        assert_eq!(p95(samples), 20);
+        // 20 samples: rank = 19.
+        assert_eq!(p95((1..=20).collect()), 19);
+        // 100 samples: rank = 95.
+        assert_eq!(p95((1..=100).rev().collect()), 95);
+        let one_outlier: Vec<u128> = std::iter::repeat_n(10, 20).chain([1_000]).collect();
+        assert_eq!(p95(one_outlier), 10);
+    }
+
+    #[test]
+    fn mad_is_the_median_absolute_deviation_from_the_center() {
+        assert_eq!(mad(&[5], 5), 0);
+        assert_eq!(mad(&[1, 2, 3, 4, 5], 3), 1);
+        assert_eq!(mad(&[10, 10, 10], 10), 0);
+        assert_eq!(mad(&[0, 100], 0), 100);
+        assert_eq!(mad(&[u128::MAX, 0], 0), u128::MAX);
+    }
+
+    #[test]
+    fn max_abs_diff_reports_the_largest_absolute_difference() {
+        assert_eq!(max_abs_diff(&[], &[]), 0.0);
+        assert_eq!(max_abs_diff(&[1.0, -2.0], &[1.0, -2.0]), 0.0);
+        assert_eq!(max_abs_diff(&[1.0, -2.0, 0.5], &[1.5, -1.0, 0.5]), 1.0);
+        assert_eq!(max_abs_diff(&[-3.0], &[3.0]), 6.0);
+    }
+
+    #[test]
+    fn generated_cases_are_deterministic_finite_and_bounded() {
+        let a = make_case(64, 8, SEED);
+        let b = make_case(64, 8, SEED);
+        assert_eq!(a, b);
+        assert_ne!(a, make_case(64, 8, SEED + 1));
+        assert_eq!(a.logits.len(), 64);
+        assert_eq!(a.values.len(), 64 * 8);
+        assert_eq!(a.head_dim, 8);
+        assert!(a.validate().is_ok());
+        assert!(a.logits.iter().all(|v| v.is_finite() && v.abs() < 12.0));
+        assert!(
+            a.values
+                .iter()
+                .all(|v| v.is_finite() && (-1.0..1.0).contains(v))
+        );
+    }
+
+    #[test]
+    fn rng_outputs_stay_in_the_documented_ranges() {
+        let mut rng = Rng::new(SEED);
+        let mut saw_negative = false;
+        let mut saw_positive = false;
+        for _ in 0..10_000 {
+            let v = rng.f32_signed();
+            assert!((-1.0..1.0).contains(&v), "{v}");
+            saw_negative |= v < 0.0;
+            saw_positive |= v > 0.0;
+        }
+        assert!(saw_negative && saw_positive);
+    }
+
+    #[test]
+    fn shape_and_seed_parsers_cover_boundaries() {
+        assert!(parse_shape("0:64:8").is_err());
+        assert!(parse_shape("64:64:0").is_err());
+        assert!(parse_shape("64:64:8:9").is_err());
+        assert!(parse_shape("64::8").is_err());
+        assert!(parse_shape("-1:64:8").is_err());
+        assert_eq!(
+            parse_shape("1:1:1").unwrap(),
+            BenchShape {
+                seq_len: 1,
+                head_dim: 1,
+                iterations: 1
+            }
+        );
+        assert!(parse_shapes_value("").is_err());
+        assert_eq!(parse_shapes_value("1:1:1,").unwrap().unwrap().len(), 1);
+
+        assert_eq!(parse_seed_value("0X10").unwrap(), Some(16));
+        assert_eq!(parse_seed_value("1_000").unwrap(), Some(1_000));
+        assert_eq!(parse_seed_value("0").unwrap(), Some(0));
+        assert!(parse_seed_value("").is_err());
+        assert!(parse_seed_value("0x").is_err());
+        assert!(parse_seed_value("-1").is_err());
+        assert!(parse_seed_value("18446744073709551616").is_err());
+        assert_eq!(
+            parse_seed_value("18446744073709551615").unwrap(),
+            Some(u64::MAX)
+        );
+
+        assert!(parse_usize_value("ROUNDS", Some(" 7"), 1).is_err());
+        assert!(parse_usize_value("ROUNDS", Some("-1"), 1).is_err());
+        assert_eq!(parse_usize_value("ROUNDS", Some("1"), 1).unwrap(), Some(1));
+    }
 }
