@@ -74,7 +74,7 @@ slice already exist, but the raw traces are not stored in this repository, so
 the A3 mechanisms have not been replayed on them. Since then, PR #86 replayed three of them on a regenerated capture of that slice (see "Natural-trace replay (A3-E1, PR #86)" below). Replaying the two most
 promising mechanisms (`reduced_rank`, `norm_order` + `norm_sum`) on a frozen
 natural slice was the natural next evidence step; PR #86 did it (results below).
-Four more were replayed in A3-E2 (below); the remaining eleven mechanisms have not been replayed on natural traces.
+Four more were replayed in A3-E2 and five more in A3-E3 (below); the remaining six mechanisms (cone_bucket, cone_tree, pca_rotate, split_dim, temporal_anchor, value_radius) have not been replayed on natural traces.
 
 ## Natural-trace replay (A3-E1, PR #86)
 
@@ -114,7 +114,24 @@ the table above are unchanged; the per-mechanism documents carry the details.
 - Reproducibility and provenance notes of A3-E1 apply unchanged (non-bit-exact CPU captures; E5c trace SHA differs).
 - Scope limits: one small model, 3 layers x 4 heads, n <= 512, prefill captures; PCA bases are fitted on each record's own keys; longer contexts, decode steps and other models untested.
 
-With A3-E1 and A3-E2, seven of the eighteen mechanisms have been replayed on a natural slice; none shows a net MAC or row saving averaged over this slice.
+## Natural-trace replay, part 3 (A3-E3)
+
+Scope: same slice and trace as A3-E1/E2 (Qwen3-0.6B revision `c1899de2`, 16
+WikiText-2 validation samples, 768 records, layers 0/13/27, n <= 512, d = 128,
+epsilon in {1e-2, 1e-4}); logical costs only; no wall-clock, hardware,
+usefulness or novelty claim. Provenance, hashes and full tables:
+`evidence/a3-certified-softmax/e3-natural-replay-qwen3-c/`. Verdict classes in the
+table above are unchanged; the per-mechanism documents carry the details.
+
+- Soundness: 29184 checked cases over five families (block_sparse and two_stat at B = 8/16/32; qk_box first-order and two-half at B = 8/16/32; qk_hierarchy at B = 16/32, depth 1-3; proj_order), 0 violations. A second CPU capture of the same inputs also gave 0 violations and aggregate rows within 0.006.
+- `proj_order`: NEGATIVE on this slice. 100 % of key rows read; MACs / dense 1.0073 (the extra direction dot).
+- `qk_box` (first-order and two-half): NEGATIVE on this slice. 100 % of key rows read at every B, both epsilon; logical product count / dense 1.0625-1.25 (first-order) and 1.125-1.5 (two-half) because the box bounds are evaluated for nothing.
+- `qk_hierarchy`: NEGATIVE on this slice. 100 % of rows read except B = 16, depth 3 (0.9875 at epsilon 1e-2, 0.9989 at 1e-4), at 1.99 times the dense product count; the other five (B, depth) cells cost 1.125-1.5.
+- `block_sparse`, `two_stat`: MIXED, no dot saving. These work on already-formed scores, so dot MACs / dense is 1.000 by construction. At epsilon = 1e-2 the fraction of tokens still exponentiated was 0.735 / 0.821 / 0.896 (block_sparse, B = 8/16/32) and 0.684 / 0.785 / 0.875 (two_stat), mostly from layer 27 (layer 27, B = 8: 0.508 and 0.436); at epsilon = 1e-4 it was 0.959-0.990. Counting the bound exps, exp evaluations / n was 0.860 / 0.884 / 0.927 for block_sparse and 1.059 / 0.973 / 0.969 for two_stat at epsilon 1e-2, and above 1 for most cells at 1e-4. Value-side work is not modelled. Descriptive only.
+- Reproducibility and provenance notes of A3-E1 apply unchanged (non-bit-exact CPU captures; E5c trace SHA differs).
+- Scope limits: one small model, 3 layers x 4 heads, n <= 512, prefill captures; the box mechanisms use contiguous key blocks in sequence order; longer contexts, decode steps and other models untested.
+
+With A3-E1 to A3-E3, twelve of the eighteen mechanisms have been replayed on a natural slice; none shows a net MAC or row saving averaged over this slice. The only cells below dense are the exp-count and token-count of the score-level mechanisms (which still pay all dots) and one layer-level cell of quant_screen (A3-E2).
 
 ## Maintenance
 

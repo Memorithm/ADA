@@ -133,3 +133,36 @@ through extra witnesses. On unstructured Gaussians the saving remains
 tiny and appears only at `epsilon = 0.1`. This is not a replacement of
 softmax, `budgeted_softmax`, or A5 support pruning, and not a
 usefulness, novelty, hardware, or FLAT-adoption claim.
+
+## Natural-trace replay (Qwen3-0.6B, A3-E3)
+
+Setup: same frozen slice and trace as the A3-E1/E2 replays (Qwen3-0.6B revision
+`c1899de2`, 16 WikiText-2 validation samples, layers 0/13/27, Q heads
+0/5/10/15, positions 63/127/255/511 → 768 records, 64–512 visible keys,
+`d = 128`, post-QK-norm post-RoPE vectors; ε ∈ {1e-2, 1e-4}). Provenance,
+hashes and the full table: `evidence/a3-certified-softmax/e3-natural-replay-qwen3-c/`.
+Replay: `cargo run --release -p ada-a5-real-qk-trace --example a3_natural_replay_c -- TRACE`.
+Certificate soundness held on every checked case of this mechanism (observed L1 ≤
+certificate ≤ ε; 0 violations over all 29184 cases of the five mechanism families).
+Logical counts only; no wall-clock, hardware, usefulness or novelty claim.
+
+Result (**negative on this slice**). Key rows read / n and logical product
+count / dense (key rows read × d plus each leaf-box bound as 2d products), for
+block size B and hierarchy depth D, mean over 768 records:
+
+| B | D | rows read / n (ε = 1e-2) | rows (ε = 1e-4) | product count / dense (ε = 1e-2) |
+|---|---|---|---|---|
+| 16 | 1 | 1.0000 | 1.0000 | 1.250 |
+| 16 | 2 | 1.0000 | 1.0000 | 1.500 |
+| 16 | 3 | 0.9875 | 0.9989 | 1.988 |
+| 32 | 1 | 1.0000 | 1.0000 | 1.125 |
+| 32 | 2 | 1.0000 | 1.0000 | 1.250 |
+| 32 | 3 | 1.0000 | 1.0000 | 1.500 |
+
+Only B = 16, D = 3 skipped anything (1.25 % of rows at ε = 1e-2; 3.6 % in layer 27),
+at about twice the dense product count. Deeper hierarchies add leaf-box
+evaluations faster than they remove rows.
+
+Scope: one small model, 3 layers × 4 heads, n ≤ 512, prefill captures, one
+slice (a second CPU capture of the same inputs gave the same table to ≤ 0.006);
+longer contexts, decode steps and other models untested.
