@@ -74,7 +74,7 @@ slice already exist, but the raw traces are not stored in this repository, so
 the A3 mechanisms have not been replayed on them. Since then, PR #86 replayed three of them on a regenerated capture of that slice (see "Natural-trace replay (A3-E1, PR #86)" below). Replaying the two most
 promising mechanisms (`reduced_rank`, `norm_order` + `norm_sum`) on a frozen
 natural slice was the natural next evidence step; PR #86 did it (results below).
-The remaining fifteen mechanisms have not been replayed on natural traces.
+Four more were replayed in A3-E2 (below); the remaining eleven mechanisms have not been replayed on natural traces.
 
 ## Natural-trace replay (A3-E1, PR #86)
 
@@ -95,8 +95,26 @@ table: `evidence/a3-certified-softmax/e1-natural-replay-qwen3/`.
 - Scope limits: one small model, 3 layers x 4 heads, n <= 512, prefill captures; longer contexts, decode steps and other models untested.
 
 This partially answers the open question above for three mechanisms on one
-small slice; the other fifteen mechanisms have not been replayed on natural
-traces.
+small slice.
+
+## Natural-trace replay, part 2 (A3-E2)
+
+Scope: same slice and trace as A3-E1 (Qwen3-0.6B revision `c1899de2`, 16
+WikiText-2 validation samples, 768 records, layers 0/13/27, n <= 512, d = 128,
+epsilon in {1e-2, 1e-4}); logical costs only; no wall-clock, hardware,
+usefulness or novelty claim. Provenance, hashes and full tables:
+`evidence/a3-certified-softmax/e2-natural-replay-qwen3-b/`. Verdict classes in
+the table above are unchanged; the per-mechanism documents carry the details.
+
+- Soundness: 15360 checked cases over the four mechanisms (holder, centered, quant_screen at 4/6/8 bits, two_stage at five rank pairs), 0 violations. A second CPU capture of the same inputs also gave 0 violations and the same table to <= 0.01.
+- `holder`: NEGATIVE on this slice. 100 % of key rows read (cost 1.000 of dense).
+- `centered`: NEGATIVE on this slice. 100 % of key rows read; MACs / dense 1.0073 (the extra q.mu dot).
+- `two_stage`: NEGATIVE on this slice. MACs / dense 1.124 (2,8), 1.254 (2,16), 1.255 (4,16), 1.506 (4,32), 1.509 (8,32) at epsilon 1e-2; best pair per record chosen post hoc 1.124. Within 0.005 of the single-rank `reduced_rank` values of A3-E1 at the same r2.
+- `quant_screen`: MIXED, mostly negative. Net traffic (bits/16 + exact rows / n, fp16 dense = 1) averaged over layers is above 1 in every (bits, epsilon) cell, best 1.147 (8 bits, epsilon 1e-2, 0.647 of rows read exactly). One layer-level cell is below 1: 8 bits, epsilon 1e-2, layer 27, mean 0.896 (median 0.863). That cell was not chosen on held-out data and is descriptive only.
+- Reproducibility and provenance notes of A3-E1 apply unchanged (non-bit-exact CPU captures; E5c trace SHA differs).
+- Scope limits: one small model, 3 layers x 4 heads, n <= 512, prefill captures; PCA bases are fitted on each record's own keys; longer contexts, decode steps and other models untested.
+
+With A3-E1 and A3-E2, seven of the eighteen mechanisms have been replayed on a natural slice; none shows a net MAC or row saving averaged over this slice.
 
 ## Maintenance
 

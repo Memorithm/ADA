@@ -51,3 +51,25 @@ degrades to 1.0 as offset grows; centered stays ≈ offset-0 level), a
 up to +0.4 % overhead there (the `μ` dot). Not measured: real Q/K traces
 (where offsets are real but q is correlated with them), hardware. Gain bounded
 by softmax concentration, as in prior cycles.
+
+## Natural-trace replay (Qwen3-0.6B, A3-E2)
+
+Setup: same frozen slice and trace as the A3-E1 replay (Qwen3-0.6B revision
+`c1899de2`, 16 WikiText-2 validation samples, layers 0/13/27, Q heads
+0/5/10/15, positions 63/127/255/511 → 768 records, 64–512 visible keys,
+`d = 128`, post-QK-norm post-RoPE vectors; ε ∈ {1e-2, 1e-4}). Provenance,
+hashes and the full table: `evidence/a3-certified-softmax/e2-natural-replay-qwen3-b/`.
+Replay: `cargo run --release -p ada-a5-real-qk-trace --example a3_natural_replay_b -- TRACE`.
+Certificate soundness held on every checked case of this mechanism (observed L1 ≤
+certificate ≤ ε; 0 violations over all 15360 cases of the four mechanisms).
+Logical counts only; no wall-clock, hardware, usefulness or novelty claim.
+
+Result (**negative on this slice**): **100 % of key rows** read on every record
+at both ε in every layer; MACs / dense = **1.0073** (mean; median 1.0078): the
+only change from dense is the extra `⟨q,μ⟩` dot (`d` MACs, i.e. `1/n`).
+Centering did not tighten the bound enough to skip any row; the reason was not
+analysed beyond this count.
+
+Scope: one small model, 3 layers × 4 heads, n ≤ 512, prefill captures, one
+slice (a second CPU capture of the same inputs gave the same table to ≤ 0.01);
+longer contexts, decode steps and other models untested.
