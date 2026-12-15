@@ -17,3 +17,11 @@ ada-a9-plan-selector = { path = "../ada-a9-plan-selector" }
 
 [lints]
 workspace = true
+
+[[example]]
+name = "e4_dispatch_replay"
+test = true
+
+[[example]]
+name = "e5c_geometry_survey"
+test = true
