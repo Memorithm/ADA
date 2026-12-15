@@ -1,0 +1,14 @@
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Loading weights:   0%|          | 0/311 [00:00<?, ?it/s]Loading weights: 100%|██████████| 311/311 [00:00<00:00, 12433.67it/s]
+capture_status=complete
+model_id=Qwen/Qwen3-0.6B
+model_revision=c1899de289a04d12100db370d81485cdf75e47ca
+tokenizer_revision=c1899de289a04d12100db370d81485cdf75e47ca
+capture_id=qwen3-0.6b-e4-wikitext2raw-val16-evidence
+source_dtype=bfloat16
+sample_count=16
+record_count=768
+samples_sha256=16811cad3f28a91e37c014c9d981102c3801e0b8f24a13b29a651d2fb8085a03
+trace_sha256=f7d05dc4f025e7e28fb3617f4f90e6999e155af1ed5c171ee2b137e4a5f4e0b7
+trace=cap1.adaqk
+metadata=cap1.meta.json

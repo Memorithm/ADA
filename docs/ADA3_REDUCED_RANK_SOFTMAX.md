@@ -80,3 +80,36 @@ real heads are), basis staleness under decoding drift, hardware. Logical MACs �
 1. Real Q/K traces to measure alignment/peakedness (gates all screening work).
 2. Two-stage ranks (r₁ ≪ r₂) refining only survivors.
 3. Sorted-tail softmax / adaptive witnesses.
+
+## Natural-trace replay (Qwen3-0.6B, A3-E1)
+
+Setup: Qwen3-0.6B (revision `c1899de2`), 16 WikiText-2 validation samples
+(frozen E4 row intervals), layers 0/13/27, Q heads 0/5/10/15, query positions
+63/127/255/511 → 768 records with 64–512 visible keys, `d = 128`, post-QK-norm
+post-RoPE vectors; ε ∈ {1e-2, 1e-4}. Provenance, hashes and the full table:
+`evidence/a3-certified-softmax/e1-natural-replay-qwen3/`. Replay:
+`cargo run --release -p ada-a5-real-qk-trace --example a3_natural_replay -- TRACE`.
+Certificate soundness held on all 9216 checked cases (observed L1 ≤ certificate ≤ ε).
+Measured trace geometry: logit std 2.2–2.9 (mean per layer); key-norm
+coefficient of variation 0.27 / 0.05 / 0.12 (layers 0/13/27); the Cauchy–Schwarz
+logit bound `scale·‖q‖·max‖k‖` exceeds the true max logit by a median 678 / 35 /
+98 logits.
+
+Result (**negative on this slice**). Per-query MACs / dense (mean over all
+768 records, prefill excluded, basis = leading PCA rows of each record's
+visible keys):
+
+| rank r | ε = 1e-2 | ε = 1e-4 | rows completed (ε = 1e-2) |
+|---|---|---|---|
+| 4 | 1.061 | 1.062 | 0.9999 |
+| 8 | 1.124 | 1.125 | 0.9994 |
+| 16 | 1.254 | 1.257 | 0.9969 |
+| 32 | 1.505 | 1.538 | 0.9622 |
+| best r per record (post hoc) | 1.061 | 1.062 | 0.9983 |
+
+No layer/ε cell beats dense on average; the screen almost never excludes a
+key because real logits are flat-ish (std 2.2–2.9 at n ≤ 512) and the residual
+bound `‖u‖ρ_k` stays large at small r. This answers "Next 1" for this slice:
+the synthetic win regime (low-rank keys, aligned peaked queries, logit std 3,
+n up to 4096) is not observed here. Scope: one small model, 3 layers × 4
+heads, n ≤ 512, prefill only; longer contexts and other models untested.
