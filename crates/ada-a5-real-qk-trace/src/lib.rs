@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::fs;
 use std::io;
@@ -422,6 +423,94 @@ pub fn read_trace_file(path: impl AsRef<Path>) -> Result<TraceCorpus, TraceError
     parse_trace_bytes(&bytes)
 }
 
+/// Duplicate ADAQK01 record identity found by
+/// `[validate_unique_record_identities]`.
+///
+/// The identity is (`sample_id`, `layer_index`, `query_head_index`,
+/// `kv_head_index`, `query_position`, `key_start_position`): the provenance fields
+/// that locate one captured query and its visible key interval.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DuplicateRecordIdentity {
+    /// Sample identifier shared by both records.
+    pub sample_id: String,
+    /// Layer index shared by both records.
+    pub layer_index: u32,
+    /// Query head index shared by both records.
+    pub query_head_index: u32,
+    /// KV head index shared by both records.
+    pub kv_head_index: u32,
+    /// Query position shared by both records.
+    pub query_position: u64,
+    /// Visible key interval start shared by both records.
+    pub key_start_position: u64,
+    /// Index of the first record carrying this identity.
+    pub first_index: usize,
+    /// Index of the later record repeating this identity.
+    pub duplicate_index: usize,
+}
+
+impl fmt::Display for DuplicateRecordIdentity {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "duplicate ADAQK01 record identity (sample_id={:?}, layer_index={}, query_head_index={}, kv_head_index={}, query_position={}, key_start_position={}) at records {} and {}",
+            self.sample_id,
+            self.layer_index,
+            self.query_head_index,
+            self.kv_head_index,
+            self.query_position,
+            self.key_start_position,
+            self.first_index,
+            self.duplicate_index
+        )
+    }
+}
+
+impl std::error::Error for DuplicateRecordIdentity {}
+
+type QkIdentity = (String, u32, u32, u32, u64, u64);
+
+/// Reject a parsed ADAQK01 corpus in which two records share the identity
+/// (`sample_id`, `layer_index`, `query_head_index`, `kv_head_index`, `query_position`,
+/// `key_start_position`).
+///
+/// `[parse_trace_bytes]` deliberately does not enforce this; callers that
+/// aggregate per record can call this helper explicitly.
+///
+/// # Errors
+///
+/// Returns the first repeated identity in record order, with the indices of
+/// its first and repeated occurrences.
+pub fn validate_unique_record_identities(
+    corpus: &TraceCorpus,
+) -> Result<(), DuplicateRecordIdentity> {
+    let mut seen: BTreeMap<QkIdentity, usize> = BTreeMap::new();
+    for (index, record) in corpus.records.iter().enumerate() {
+        let key = (
+            record.sample_id.clone(),
+            record.layer_index,
+            record.query_head_index,
+            record.kv_head_index,
+            record.query_position,
+            record.key_start_position,
+        );
+        if let Some(&first_index) = seen.get(&key) {
+            return Err(DuplicateRecordIdentity {
+                sample_id: record.sample_id.clone(),
+                layer_index: record.layer_index,
+                query_head_index: record.query_head_index,
+                kv_head_index: record.kv_head_index,
+                query_position: record.query_position,
+                key_start_position: record.key_start_position,
+                first_index,
+                duplicate_index: index,
+            });
+        }
+        seen.insert(key, index);
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -579,5 +668,64 @@ mod tests {
         zero_head_dim.head_dim = 0;
         let error = zero_head_dim.to_query_key_case(2, 1.5).unwrap_err();
         assert!(error.to_string().contains("query length"));
+    }
+
+    fn two_record_trace(second_query_head: u32) -> Vec<u8> {
+        let base = valid_trace();
+        let mut off = 8 + 4;
+        for s in [
+            "model/example",
+            "0123456789abcdef",
+            "tokenizer/example",
+            "fedcba9876543210",
+            "capture-001",
+            "bfloat16",
+            ATTENTION_SCORE_INPUT_STAGE,
+        ] {
+            off += 4 + s.len();
+        }
+        let count_off = off;
+        let record_start = off + 4;
+        let mut second = base[record_start..].to_vec();
+        let head_off = 4 + "sample-7".len() + 4;
+        second[head_off..head_off + 4].copy_from_slice(&second_query_head.to_le_bytes());
+        let mut bytes = base;
+        bytes.extend_from_slice(&second);
+        bytes[count_off..count_off + 4].copy_from_slice(&2u32.to_le_bytes());
+        bytes
+    }
+
+    #[test]
+    fn unique_identity_helper_accepts_distinct_identities() {
+        let corpus = parse_trace_bytes(&two_record_trace(6)).unwrap();
+        assert_eq!(corpus.len(), 2);
+        assert_eq!(validate_unique_record_identities(&corpus), Ok(()));
+        let single = parse_trace_bytes(&valid_trace()).unwrap();
+        assert_eq!(validate_unique_record_identities(&single), Ok(()));
+    }
+
+    #[test]
+    fn unique_identity_helper_rejects_duplicate_identity() {
+        let corpus = parse_trace_bytes(&two_record_trace(5)).unwrap();
+        assert_eq!(corpus.len(), 2);
+        let error = validate_unique_record_identities(&corpus).unwrap_err();
+        assert_eq!(
+            error,
+            DuplicateRecordIdentity {
+                sample_id: "sample-7".into(),
+                layer_index: 3,
+                query_head_index: 5,
+                kv_head_index: 1,
+                query_position: 2,
+                key_start_position: 0,
+                first_index: 0,
+                duplicate_index: 1,
+            }
+        );
+        assert!(
+            error
+                .to_string()
+                .contains("duplicate ADAQK01 record identity")
+        );
     }
 }
