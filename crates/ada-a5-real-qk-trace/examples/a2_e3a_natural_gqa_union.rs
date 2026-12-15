@@ -453,6 +453,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "usage: a2_e3a_natural_gqa_union <trace.adaqk>",
         )
     })?;
+    if env::args_os().nth(2).is_some() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "unexpected extra command-line argument; usage: a2_e3a_natural_gqa_union <trace.adaqk>",
+        )
+        .into());
+    }
 
     let corpus = read_trace_file(path)?;
     let metadata = corpus.metadata();

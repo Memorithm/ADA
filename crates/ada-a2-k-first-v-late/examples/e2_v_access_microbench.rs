@@ -107,12 +107,17 @@ impl Rng {
     }
 }
 
-fn env_positive_usize(name: &str, default: usize) -> usize {
-    env::var(name)
-        .ok()
-        .and_then(|value| value.parse::<usize>().ok())
-        .filter(|&value| value > 0)
-        .unwrap_or(default)
+fn env_positive_usize(name: &str, default: usize) -> Result<usize, String> {
+    match env::var(name) {
+        Err(env::VarError::NotPresent) => Ok(default),
+        Err(env::VarError::NotUnicode(_)) => Err(format!(
+            "{name} must be a positive integer, got non-Unicode value"
+        )),
+        Ok(value) => match value.parse::<usize>() {
+            Ok(parsed) if parsed > 0 => Ok(parsed),
+            _ => Err(format!("{name} must be a positive integer, got {value:?}")),
+        },
+    }
 }
 
 fn median(mut samples: Vec<u128>) -> u128 {
@@ -529,10 +534,18 @@ fn run_configuration(
     }
 }
 
-fn main() {
-    let rounds = env_positive_usize("ADA_E2_ROUNDS", DEFAULT_ROUNDS);
-
-    let target_scalars = env_positive_usize("ADA_E2_TARGET_SCALARS", DEFAULT_TARGET_SCALARS);
+fn main() -> std::process::ExitCode {
+    let settings = env_positive_usize("ADA_E2_ROUNDS", DEFAULT_ROUNDS).and_then(|rounds| {
+        env_positive_usize("ADA_E2_TARGET_SCALARS", DEFAULT_TARGET_SCALARS)
+            .map(|target_scalars| (rounds, target_scalars))
+    });
+    let (rounds, target_scalars) = match settings {
+        Ok(settings) => settings,
+        Err(message) => {
+            eprintln!("error: {message}");
+            return std::process::ExitCode::FAILURE;
+        }
+    };
 
     println!("survey=ada_a2_e2_v_access_microbench");
     println!("physical_wall_clock=true");
@@ -585,4 +598,5 @@ hardware cache-state proof."
     }
 
     println!("survey_status=complete");
+    std::process::ExitCode::SUCCESS
 }
