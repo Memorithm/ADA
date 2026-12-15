@@ -112,7 +112,11 @@ impl SearchCheckpoint {
         text
     }
 
-    /// Decode and structurally validate a canonical checkpoint.
+    /// Strictly decode and structurally validate a canonical checkpoint.
+    ///
+    /// The input must be exactly the text produced by
+    /// `[Self::to_canonical_text]`; any other spelling of the same checkpoint is
+    /// rejected.
     ///
     /// # Errors
     ///
@@ -191,6 +195,11 @@ impl SearchCheckpoint {
             seen,
         };
         checkpoint.validate_basic()?;
+        if checkpoint.to_canonical_text() != text {
+            return Err(SearchError::InvalidCheckpoint(
+                "text is not in canonical form".into(),
+            ));
+        }
         Ok(checkpoint)
     }
 }

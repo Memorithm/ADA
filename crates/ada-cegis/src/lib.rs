@@ -2179,4 +2179,64 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn cegis_checkpoint_rejects_non_canonical_nested_search_checkpoint() {
+        let mut partial = CegisEngine::new(
+            toy_search(vec![0, 1, 2]),
+            ToyOracle,
+            ToyGenerator,
+            CegisConfig::new(7, 8, 8, 4).unwrap(),
+            vec![fixture("seed-low", -1)],
+        )
+        .unwrap();
+        assert!(!partial.run_steps(1).unwrap());
+        let checkpoint = partial.checkpoint().unwrap();
+        let text = checkpoint.to_canonical_text();
+        assert_eq!(
+            CegisCheckpoint::from_canonical_text(&text).unwrap(),
+            checkpoint
+        );
+
+        let nested = checkpoint.search_checkpoint_text();
+        let canonical_hex = hex_encode(nested);
+        let nested_line = format!("\nsearch_checkpoint={canonical_hex}\n");
+        assert!(text.contains(&nested_line));
+
+        let mut variants = Vec::new();
+        let mut lines: Vec<&str> = nested.lines().collect();
+        lines.swap(1, 2);
+        variants.push(lines.join("\n") + "\n");
+        for line in nested.lines().skip(1) {
+            if let Some((key, value)) = line.split_once('=') {
+                if !value.is_empty() && value.chars().all(|c| c.is_ascii_digit()) {
+                    variants.push(nested.replacen(
+                        &format!("\n{line}\n"),
+                        &format!("\n{key}=0{value}\n"),
+                        1,
+                    ));
+                    variants.push(nested.replacen(
+                        &format!("\n{line}\n"),
+                        &format!("\n{key}=+{value}\n"),
+                        1,
+                    ));
+                    break;
+                }
+            }
+        }
+        assert_eq!(variants.len(), 3);
+        for variant in variants {
+            assert_ne!(variant, nested);
+            let outer = text.replacen(
+                &nested_line,
+                &format!("\nsearch_checkpoint={}\n", hex_encode(&variant)),
+                1,
+            );
+            assert_ne!(outer, text);
+            assert!(
+                CegisCheckpoint::from_canonical_text(&outer).is_err(),
+                "{variant}"
+            );
+        }
+    }
 }
