@@ -178,10 +178,28 @@ jobs:
       - uses: dtolnay/rust-toolchain@fa04a1451ff1842e2626ccb99004d0195b455a88
         with:
           toolchain: stable
-      - name: install supply-chain tooling
+      # Prebuilt release binaries, pinned by version and SHA-256, instead of compiling
+      # cargo-audit and cargo-deny from source (about 5 minutes of the job).
+      # Same versions as "cargo install --locked" resolved to on 2026-12-15.
+      - name: install supply-chain tooling (pinned prebuilt binaries)
+        shell: bash
         run: |
-          cargo install cargo-audit --locked
-          cargo install cargo-deny --locked
+          set -euo pipefail
+          test "$(uname -m)" = "x86_64"
+          dir="$RUNNER_TEMP/supply-chain-bin"
+          mkdir -p "$dir"
+          cd "$RUNNER_TEMP"
+          curl -sSfL -o cargo-audit.tgz https://github.com/rustsec/rustsec/releases/download/cargo-audit/v0.23.0/cargo-audit-x86_64-unknown-linux-gnu-v0.23.0.tgz
+          echo "b77993532b253fcbf550996d7716465ec3d734d4e74e7f87bfb65a19add0fb59  cargo-audit.tgz" | sha256sum -c -
+          curl -sSfL -o cargo-deny.tar.gz https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.3/cargo-deny-0.22.3-x86_64-unknown-linux-musl.tar.gz
+          echo "f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c  cargo-deny.tar.gz" | sha256sum -c -
+          tar xzf cargo-audit.tgz
+          tar xzf cargo-deny.tar.gz
+          install -m 755 cargo-audit-x86_64-unknown-linux-gnu-v0.23.0/cargo-audit "$dir/cargo-audit"
+          install -m 755 cargo-deny-0.22.3-x86_64-unknown-linux-musl/cargo-deny "$dir/cargo-deny"
+          echo "$dir" >> "$GITHUB_PATH"
+          "$dir/cargo-audit" --version
+          "$dir/cargo-deny" --version
       - name: cargo audit
         run: cargo audit
       - name: cargo deny advisories and sources
