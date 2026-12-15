@@ -14,9 +14,7 @@ ada-a5-hierarchical-bounds = { path = "../ada-a5-hierarchical-bounds" }
 [dev-dependencies]
 ada-a2-k-first-v-late = { path = "../ada-a2-k-first-v-late" }
 ada-a5-content-aware-bounds = { path = "../ada-a5-content-aware-bounds" }
+ada-a3-certified-softmax = { path = "../ada-a3-certified-softmax" }
 
 [lints]
 workspace = true
-
-[dev-dependencies]
-ada-a3-certified-softmax = { path = "../ada-a3-certified-softmax" }
