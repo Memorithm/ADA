@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::fs;
 use std::io;
@@ -474,6 +475,75 @@ pub fn read_value_trace_file(path: impl AsRef<Path>) -> Result<ValueTraceCorpus,
     parse_value_trace_bytes(&bytes)
 }
 
+/// Duplicate ADAV01 record identity found by
+/// `[validate_unique_record_identities]`.
+///
+/// The identity is (`sample_id`, `layer_index`, `kv_head_index`), the definition
+/// used by the ADAV01 protocol and by the examples that reject duplicates.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DuplicateRecordIdentity {
+    /// Sample identifier shared by both records.
+    pub sample_id: String,
+    /// Layer index shared by both records.
+    pub layer_index: u32,
+    /// KV head index shared by both records.
+    pub kv_head_index: u32,
+    /// Index of the first record carrying this identity.
+    pub first_index: usize,
+    /// Index of the later record repeating this identity.
+    pub duplicate_index: usize,
+}
+
+impl fmt::Display for DuplicateRecordIdentity {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "duplicate ADAV01 record identity (sample_id={:?}, layer_index={}, kv_head_index={}) at records {} and {}",
+            self.sample_id,
+            self.layer_index,
+            self.kv_head_index,
+            self.first_index,
+            self.duplicate_index
+        )
+    }
+}
+
+impl std::error::Error for DuplicateRecordIdentity {}
+
+/// Reject a parsed ADAV01 corpus in which two records share the identity
+/// (`sample_id`, `layer_index`, `kv_head_index`).
+///
+/// `[parse_value_trace_bytes]` deliberately does not enforce this; callers that
+/// index records by identity can call this helper explicitly.
+///
+/// # Errors
+///
+/// Returns the first repeated identity in record order, with the indices of
+/// its first and repeated occurrences.
+pub fn validate_unique_record_identities(
+    corpus: &ValueTraceCorpus,
+) -> Result<(), DuplicateRecordIdentity> {
+    let mut seen = BTreeMap::new();
+    for (index, record) in corpus.records.iter().enumerate() {
+        let key = (
+            record.sample_id.clone(),
+            record.layer_index,
+            record.kv_head_index,
+        );
+        if let Some(&first_index) = seen.get(&key) {
+            return Err(DuplicateRecordIdentity {
+                sample_id: record.sample_id.clone(),
+                layer_index: record.layer_index,
+                kv_head_index: record.kv_head_index,
+                first_index,
+                duplicate_index: index,
+            });
+        }
+        seen.insert(key, index);
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -673,5 +743,61 @@ mod tests {
         let record = &corpus.records()[0];
 
         assert!(record.prefix_values(4).is_err());
+    }
+
+    fn two_record_trace(second_kv_head: u32) -> Vec<u8> {
+        let base = valid_trace();
+        let mut off = 7 + 4;
+        for s in [
+            "model/example",
+            "0123456789abcdef",
+            "tokenizer/example",
+            "fedcba9876543210",
+            "capture-v-001",
+            "bfloat16",
+            ATTENTION_VALUE_INPUT_PRE_REPEAT_KV_STAGE,
+        ] {
+            off += 4 + s.len();
+        }
+        let count_off = off;
+        let record_start = off + 4;
+        let mut second = base[record_start..].to_vec();
+        let kv_off = 4 + "sample-7".len() + 4;
+        second[kv_off..kv_off + 4].copy_from_slice(&second_kv_head.to_le_bytes());
+        let mut bytes = base;
+        bytes.extend_from_slice(&second);
+        bytes[count_off..count_off + 4].copy_from_slice(&2u32.to_le_bytes());
+        bytes
+    }
+
+    #[test]
+    fn unique_identity_helper_accepts_distinct_identities() {
+        let corpus = parse_value_trace_bytes(&two_record_trace(2)).unwrap();
+        assert_eq!(corpus.len(), 2);
+        assert_eq!(validate_unique_record_identities(&corpus), Ok(()));
+        let single = parse_value_trace_bytes(&valid_trace()).unwrap();
+        assert_eq!(validate_unique_record_identities(&single), Ok(()));
+    }
+
+    #[test]
+    fn unique_identity_helper_rejects_duplicate_identity() {
+        let corpus = parse_value_trace_bytes(&two_record_trace(1)).unwrap();
+        assert_eq!(corpus.len(), 2);
+        let error = validate_unique_record_identities(&corpus).unwrap_err();
+        assert_eq!(
+            error,
+            DuplicateRecordIdentity {
+                sample_id: "sample-7".into(),
+                layer_index: 3,
+                kv_head_index: 1,
+                first_index: 0,
+                duplicate_index: 1,
+            }
+        );
+        assert!(
+            error
+                .to_string()
+                .contains("duplicate ADAV01 record identity")
+        );
     }
 }
