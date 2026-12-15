@@ -891,4 +891,199 @@ mod tests {
         assert!(!text.contains("benchmark"));
         assert!(!text.contains("evidence"));
     }
+
+    /// Property: every plan the constructor accepts decodes back to itself from
+    /// its own canonical text, across every enum variant of every field.
+    #[test]
+    #[allow(clippy::too_many_lines)]
+    fn every_constructible_variant_round_trips_through_canonical_text() {
+        let families = [
+            SemanticFamily::StandardSoftmax,
+            SemanticFamily::DifferentialSigned,
+            SemanticFamily::ToeplitzStructured,
+            SemanticFamily::ProlateConcentration,
+            SemanticFamily::GroundStateGreen,
+            SemanticFamily::SpectralFlow,
+            SemanticFamily::RecurrentMemory,
+            SemanticFamily::Hybrid,
+            SemanticFamily::Experimental,
+        ];
+        let algorithms = [
+            AlgorithmPlan::DenseBlocked,
+            AlgorithmPlan::OnlineStreaming,
+            AlgorithmPlan::TwoPass,
+            AlgorithmPlan::PagedBlocked,
+            AlgorithmPlan::RecurrentChunked,
+        ];
+        let partitions = [
+            WorkPartition::Serial,
+            WorkPartition::QueryTiles,
+            WorkPartition::SplitKv { partitions: 1 },
+            WorkPartition::SplitKv { partitions: 2 },
+            WorkPartition::SplitKv {
+                partitions: u16::MAX,
+            },
+        ];
+        let reductions = [
+            ReductionTopology::Serial,
+            ReductionTopology::Tree,
+            ReductionTopology::TwoPass,
+        ];
+        let strategies = [
+            ExpStrategy::Standard,
+            ExpStrategy::ConditionalRescale,
+            ExpStrategy::Deferred,
+        ];
+        let bufferings = [Buffering::Single, Buffering::Double];
+        let levels = [
+            MemoryLevel::Global,
+            MemoryLevel::Shared,
+            MemoryLevel::Local,
+            MemoryLevel::Register,
+        ];
+        // Miri interprets ~100x slower: it checks a strided subset of the product.
+        let stride = if cfg!(miri) { 41 } else { 1 };
+        let mut visited = 0_usize;
+        let mut accepted = 0_usize;
+        let mut check = |semantic: SemanticId,
+                         algorithm: AlgorithmPlan,
+                         schedule: SchedulePlan,
+                         memory: MemoryPlan| {
+            visited += 1;
+            if visited % stride != 0 && visited != 1 {
+                return;
+            }
+            let id = ImplementationCandidateId::new(semantic, "variant", 7).unwrap();
+            if let Ok(plan) = ImplementationPlan::new(id, algorithm, schedule, memory) {
+                let text = plan.to_canonical_text();
+                let decoded = ImplementationPlan::from_canonical_text(&text)
+                    .unwrap_or_else(|error| panic!("{error}: {text}"));
+                assert_eq!(decoded, plan);
+                assert_eq!(decoded.to_canonical_text(), text);
+                assert_eq!(decoded.fingerprint(), plan.fingerprint());
+                accepted += 1;
+            }
+        };
+        for family in families {
+            let semantic = SemanticId::new(family, "family-name", 2).unwrap();
+            check(semantic, AlgorithmPlan::DenseBlocked, schedule(), memory());
+        }
+        for algorithm in algorithms {
+            for partition in partitions {
+                for reduction in reductions {
+                    for exp_strategy in strategies {
+                        for buffering in bufferings {
+                            let mut plan_schedule = schedule();
+                            plan_schedule.partition = partition;
+                            plan_schedule.reduction = reduction;
+                            plan_schedule.exp_strategy = exp_strategy;
+                            plan_schedule.buffering = buffering;
+                            check(semantic(), algorithm, plan_schedule, memory());
+                        }
+                    }
+                }
+            }
+        }
+        for query in levels {
+            for key in levels {
+                for accumulator in levels {
+                    let mut plan_memory = memory();
+                    plan_memory.query = query;
+                    plan_memory.key = key;
+                    plan_memory.value = key;
+                    plan_memory.output = query;
+                    plan_memory.accumulator = accumulator;
+                    check(
+                        semantic(),
+                        AlgorithmPlan::DenseBlocked,
+                        schedule(),
+                        plan_memory,
+                    );
+                }
+            }
+        }
+        // Several of the combinations above must actually be constructible,
+        // otherwise this property would be vacuous.
+        let required = if cfg!(miri) { 5 } else { 100 };
+        assert!(
+            accepted >= required,
+            "only {accepted} constructible variants"
+        );
+    }
+
+    #[test]
+    fn decoder_rejects_every_single_edit_mutation_of_canonical_text() {
+        let id = ImplementationCandidateId::new(semantic(), "portable-reference", 3).unwrap();
+        let mut paged_memory = memory();
+        paged_memory.kv_page_rows = Some(128);
+        let mut paged_schedule = schedule();
+        paged_schedule.partition = WorkPartition::SplitKv { partitions: 4 };
+        let plan = ImplementationPlan::new(
+            id,
+            AlgorithmPlan::PagedBlocked,
+            paged_schedule,
+            paged_memory,
+        )
+        .unwrap();
+        let text = plan.to_canonical_text();
+        assert_eq!(
+            ImplementationPlan::from_canonical_text(&text).unwrap(),
+            plan
+        );
+        let lines: Vec<String> = text.lines().map(str::to_owned).collect();
+        let join = |lines: &[String]| {
+            let mut joined = lines.join("\n");
+            joined.push('\n');
+            joined
+        };
+        let mut mutants: Vec<(String, String)> = Vec::new();
+        for (index, line) in lines.iter().enumerate() {
+            let key = line.split('=').next().unwrap();
+            let mut deleted = lines.clone();
+            deleted.remove(index);
+            mutants.push((format!("delete {key}"), join(&deleted)));
+            let mut duplicated = lines.clone();
+            duplicated.insert(index, line.clone());
+            mutants.push((format!("duplicate {key}"), join(&duplicated)));
+            let mut renamed = lines.clone();
+            renamed[index] = format!("x{line}");
+            mutants.push((format!("rename {key}"), join(&renamed)));
+            let mut emptied = lines.clone();
+            emptied[index] = format!("{key}=");
+            mutants.push((format!("empty {key}"), join(&emptied)));
+            let mut doubled = lines.clone();
+            doubled[index] = format!("{line}=");
+            mutants.push((format!("double equals {key}"), join(&doubled)));
+            if index + 1 < lines.len() {
+                let mut swapped = lines.clone();
+                swapped.swap(index, index + 1);
+                mutants.push((format!("swap {key}"), join(&swapped)));
+            }
+        }
+        mutants.push(("no final newline".into(), text.trim_end().to_owned()));
+        mutants.push(("CRLF".into(), text.replace('\n', "\r\n")));
+        mutants.push(("trailing field".into(), format!("{text}extra=1\n")));
+        mutants.push(("blank trailing line".into(), format!("{text}\n")));
+        mutants.push((
+            "plus-signed version".into(),
+            text.replacen("-V1", "-V+1", 1),
+        ));
+        mutants.push((
+            "zero-padded version".into(),
+            text.replacen("-V1", "-V01", 1),
+        ));
+        mutants.push(("empty".into(), String::new()));
+        for cut in (0..text.len()).step_by(if cfg!(miri) { 53 } else { 1 }) {
+            mutants.push((format!("truncate {cut}"), text[..cut].to_owned()));
+        }
+        for (label, mutant) in mutants {
+            if mutant == text {
+                continue;
+            }
+            assert!(
+                ImplementationPlan::from_canonical_text(&mutant).is_err(),
+                "accepted mutant: {label}"
+            );
+        }
+    }
 }

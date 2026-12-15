@@ -340,3 +340,142 @@ fn observed_quality_requires_task_behavior_provenance() {
         GraduationError::MissingTaskEvidence
     );
 }
+
+/// Every single-edit mutation of a valid canonical bundle must be rejected: the
+/// decoder only accepts the exact bytes its own encoder produces.
+#[test]
+#[allow(clippy::too_many_lines)]
+fn every_single_edit_mutation_of_canonical_text_is_rejected() {
+    let result = cegis_result();
+    let bundle = bundle(
+        &result,
+        MeasuredCost::default(),
+        QualificationVerdict::ContinueResearch,
+        &[DiagnosticEvidenceKind::TaskBehavior],
+    )
+    .unwrap();
+    let text = bundle.to_canonical_text();
+    let lines: Vec<&str> = text.lines().collect();
+    let join = |lines: &[String]| {
+        let mut joined = lines.join("\n");
+        joined.push('\n');
+        joined
+    };
+    let owned: Vec<String> = lines.iter().map(|line| (*line).to_owned()).collect();
+    let mut mutants: Vec<(String, String)> = Vec::new();
+    for (index, line) in owned.iter().enumerate() {
+        let (key, value) = line.split_once('=').unwrap_or((line.as_str(), ""));
+        let with = |replacement: Option<String>| {
+            let mut edited = owned.clone();
+            match replacement {
+                Some(new_line) => edited[index] = new_line,
+                None => {
+                    edited.remove(index);
+                }
+            }
+            join(&edited)
+        };
+        mutants.push((format!("delete line {index} ({key})"), with(None)));
+        mutants.push((
+            format!("empty value {index} ({key})"),
+            with(Some(format!("{key}="))),
+        ));
+        mutants.push((
+            format!("rename key {index} ({key})"),
+            with(Some(format!("x{key}={value}"))),
+        ));
+        mutants.push((
+            format!("append char {index} ({key})"),
+            with(Some(format!("{line}0"))),
+        ));
+        mutants.push((
+            format!("double equals {index} ({key})"),
+            with(Some(format!("{key}=={value}"))),
+        ));
+        mutants.push((
+            format!("no equals {index} ({key})"),
+            with(Some(key.to_owned())),
+        ));
+        if !value.is_empty() {
+            mutants.push((
+                format!("drop first value char {index} ({key})"),
+                with(Some(format!("{key}={}", &value[1..]))),
+            ));
+            mutants.push((
+                format!("drop last value char {index} ({key})"),
+                with(Some(format!("{key}={}", &value[..value.len() - 1]))),
+            ));
+            let positions: &[usize] = if cfg!(miri) { &[0] } else { &[0, 1, 2, 7, 13] };
+            for &position in positions {
+                if position < value.len() {
+                    let original = value.as_bytes()[position];
+                    for replacement in ['0', '1', 'f', 'g', 'A', '-', '+', ' '] {
+                        if char::from(original) == replacement {
+                            continue;
+                        }
+                        let mut edited = value.to_owned();
+                        edited.replace_range(position..=position, &replacement.to_string());
+                        mutants.push((
+                            format!(
+                                "replace char {position} with {replacement:?} on {index} ({key})"
+                            ),
+                            with(Some(format!("{key}={edited}"))),
+                        ));
+                    }
+                }
+            }
+        }
+        let mut duplicated = owned.clone();
+        duplicated.insert(index, line.clone());
+        mutants.push((format!("duplicate line {index} ({key})"), join(&duplicated)));
+        if index + 1 < owned.len() {
+            let mut swapped = owned.clone();
+            swapped.swap(index, index + 1);
+            mutants.push((
+                format!("swap lines {index}/{} ({key})", index + 1),
+                join(&swapped),
+            ));
+        }
+    }
+    mutants.push((
+        "no trailing newline".into(),
+        text.trim_end_matches('\n').to_owned(),
+    ));
+    mutants.push(("extra trailing newline".into(), format!("{text}\n")));
+    mutants.push(("CRLF".into(), text.replace('\n', "\r\n")));
+    mutants.push(("empty".into(), String::new()));
+    mutants.push(("trailing field".into(), format!("{text}extra=1\n")));
+    let step = if cfg!(miri) { 997 } else { 61 };
+    for cut in (0..text.len()).step_by(step) {
+        mutants.push((format!("truncate at {cut}"), text[..cut].to_owned()));
+    }
+    assert!(mutants.len() > 100);
+    let mut accepted = Vec::new();
+    // Miri interprets ~100x slower: it checks a strided subset of the mutants.
+    let stride = if cfg!(miri) { 37 } else { 1 };
+    for (label, mutant) in mutants.into_iter().step_by(stride) {
+        if mutant == text {
+            continue;
+        }
+        if let Ok(decoded) = FlatGraduationBundle::from_canonical_text(&mutant) {
+            accepted.push(label.clone());
+            assert_eq!(decoded.to_canonical_text(), mutant, "{label}");
+        }
+    }
+    // The only accepted edits flip a cost-assumption flag whose A12 cost is
+    // identical for this workload; both are exact canonical re-encodings.
+    accepted.sort();
+    let expected = [
+        "replace char 0 with '0' on 16 (cost_reuse_shared_kv_across_query_heads)",
+        "replace char 0 with '1' on 15 (cost_reload_query_per_kv_tile)",
+    ];
+    if cfg!(miri) {
+        assert!(
+            accepted
+                .iter()
+                .all(|label| expected.contains(&label.as_str()))
+        );
+    } else {
+        assert_eq!(accepted, expected);
+    }
+}

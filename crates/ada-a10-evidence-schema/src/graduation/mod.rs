@@ -504,8 +504,9 @@ impl SemanticQualificationRecord {
     ///
     /// # Errors
     ///
-    /// Rejects malformed JSON, unknown properties, missing fields, type
-    /// mismatches, and all constructor-level schema violations.
+    /// Rejects malformed JSON, array/object nesting deeper than 32 levels,
+    /// unknown properties, missing fields, type mismatches, and all
+    /// constructor-level schema violations.
     pub fn from_canonical_json(text: &str) -> Result<Self, SemanticQualificationError> {
         let record = json::decode_record(text)?;
         if record.to_canonical_json() != text {

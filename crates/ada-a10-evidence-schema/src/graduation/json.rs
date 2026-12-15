@@ -20,9 +20,50 @@ pub(super) fn encode_record(record: &SemanticQualificationRecord) -> String {
     legacy::encode_record(record)
 }
 
+/// Maximum array/object nesting accepted before the recursive legacy parser runs.
+///
+/// The fixed schema nests at most four levels (record, diagnostics group, list,
+/// evidence object); the limit leaves room without letting hostile input
+/// exhaust the stack of the recursive-descent legacy parser.
+pub(super) const MAX_JSON_NESTING_DEPTH: usize = 32;
+
+/// Reject excessive array/object nesting without recursing.
+pub(super) fn check_nesting_depth(text: &str) -> Result<(), SemanticQualificationError> {
+    let mut depth = 0_usize;
+    let mut in_string = false;
+    let mut escaped = false;
+    for byte in text.bytes() {
+        if in_string {
+            if escaped {
+                escaped = false;
+            } else if byte == b'\\' {
+                escaped = true;
+            } else if byte == b'"' {
+                in_string = false;
+            }
+            continue;
+        }
+        match byte {
+            b'"' => in_string = true,
+            b'[' | b'{' => {
+                depth += 1;
+                if depth > MAX_JSON_NESTING_DEPTH {
+                    return Err(SemanticQualificationError::MalformedJson(format!(
+                        "nesting depth exceeds {MAX_JSON_NESTING_DEPTH}"
+                    )));
+                }
+            }
+            b']' | b'}' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn decode_record(
     text: &str,
 ) -> Result<SemanticQualificationRecord, SemanticQualificationError> {
+    check_nesting_depth(text)?;
     let normalized = normalize_surrogate_pairs(text)?;
     legacy::decode_record(&normalized)
 }

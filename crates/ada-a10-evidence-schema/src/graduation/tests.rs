@@ -220,3 +220,36 @@ fn canonical_json_rejects_non_canonical_spellings() {
         );
     }
 }
+
+#[test]
+fn deeply_nested_json_is_rejected_without_exhausting_the_stack() {
+    for depth in [100_000_usize, 1_000_000] {
+        let arrays = format!("{}{}", "[".repeat(depth), "]".repeat(depth));
+        let objects = format!("{}1{}", "{\"a\":".repeat(depth), "}".repeat(depth));
+        let unterminated = "[".repeat(depth);
+        for text in [arrays, objects, unterminated] {
+            assert_eq!(
+                SemanticQualificationRecord::from_canonical_json(&text),
+                Err(SemanticQualificationError::MalformedJson(
+                    "nesting depth exceeds 32".into()
+                ))
+            );
+        }
+    }
+}
+
+#[test]
+fn nesting_limit_is_exact_and_ignores_brackets_inside_strings() {
+    use super::json::{MAX_JSON_NESTING_DEPTH, check_nesting_depth};
+    let nested = |depth: usize| format!("{}{}", "[".repeat(depth), "]".repeat(depth));
+    assert!(check_nesting_depth(&nested(MAX_JSON_NESTING_DEPTH)).is_ok());
+    assert!(check_nesting_depth(&nested(MAX_JSON_NESTING_DEPTH + 1)).is_err());
+    // Brackets inside strings (including escaped quotes) do not count.
+    let inside = format!("[\"{}\", \"\\\"{}\"]", "[".repeat(1000), "{".repeat(1000));
+    assert!(check_nesting_depth(&inside).is_ok());
+    // Closers never underflow the counter.
+    assert!(check_nesting_depth("]]]]}}}}[").is_ok());
+    // The valid canonical record is far below the limit.
+    let record = SemanticQualificationRecord::new(valid_spec()).unwrap();
+    assert!(check_nesting_depth(&record.to_canonical_json()).is_ok());
+}
