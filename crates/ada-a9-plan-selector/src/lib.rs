@@ -231,6 +231,14 @@ mod tests {
         assert!(select_plan(&s).is_err());
     }
 
+    /// Exact power of two. `2.0_f64.powi` is not exact under Miri, which
+    /// returned a value two ulps above 2^51 and broke the boundary checks.
+    fn pow2(exponent: i32) -> f64 {
+        // 2^exponent for 0 <= exponent < 1023: biased exponent field, zero mantissa.
+        let biased = u64::try_from(1023 + exponent).expect("exponent in range");
+        f64::from_bits(biased << 52)
+    }
+
     fn next_down_positive(value: f64) -> f64 {
         f64::from_bits(value.to_bits() - 1)
     }
@@ -265,7 +273,7 @@ mod tests {
     fn extreme_magnitude_boundary_is_the_half_ulp_binade() {
         // alpha = 2: scaled maximum equals the logit. ulp(2^51) = 0.5 is the
         // first binade at or above the collapse threshold; ulp(2^51 - ulp) = 0.25.
-        let boundary = 2.0_f64.powi(51);
+        let boundary = pow2(51);
         let mut s = signals(4096, 128);
 
         s.max_abs_logit = boundary;
@@ -282,9 +290,9 @@ mod tests {
         // alpha - 1 scales the logit before the ulp test: at alpha = 1.5 the
         // boundary moves to 2^52.
         s.alpha = 1.5;
-        s.max_abs_logit = 2.0_f64.powi(52);
+        s.max_abs_logit = pow2(52);
         assert_eq!(plan_of(&s), ExecutionPlan::Dense);
-        s.max_abs_logit = next_down_positive(2.0_f64.powi(52));
+        s.max_abs_logit = next_down_positive(pow2(52));
         assert_eq!(plan_of(&s), ExecutionPlan::ContentAware);
     }
 
