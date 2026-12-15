@@ -208,3 +208,33 @@ fn decode_requires_cache_and_single_query_token() {
         .is_ok()
     );
 }
+
+#[test]
+fn canonical_codec_rejects_non_canonical_spellings() {
+    let workload = explicit_workload();
+    let text = workload.to_canonical_text();
+    assert_eq!(
+        WorkloadContract::from_canonical_text(&text).unwrap(),
+        workload
+    );
+
+    let mut lines: Vec<&str> = text.lines().collect();
+    lines.swap(1, 2);
+    let reordered = lines.join("\n") + "\n";
+    let variants = [
+        reordered,
+        text.replacen("\nversion=1\n", "\nversion=01\n", 1),
+        text.replacen("\nquery_heads=8\n", "\nquery_heads=08\n", 1),
+        text.replacen("\nquery_heads=8\n", "\nquery_heads=+8\n", 1),
+    ];
+    for variant in variants {
+        assert_ne!(variant, text);
+        assert_eq!(
+            WorkloadContract::from_canonical_text(&variant),
+            Err(WorkloadContractError::MalformedCanonicalText(
+                "text is not in canonical form".into()
+            )),
+            "{variant}"
+        );
+    }
+}

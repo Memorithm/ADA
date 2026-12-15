@@ -154,13 +154,19 @@ impl WorkloadContract {
         text
     }
 
-    /// Decode canonical text after validating its exact schema and all
-    /// cross-field invariants.
+    /// Strictly decode canonical text after validating its exact schema and
+    /// all cross-field invariants.
+    ///
+    /// The input must be exactly the text produced by
+    /// `[Self::to_canonical_text]`; any other spelling of the same contract is
+    /// rejected.
     ///
     /// # Errors
     ///
     /// Returns an error for an unknown version, malformed fields, duplicate or
-    /// unknown keys, invalid nested metadata, or a cross-field mismatch.
+    /// unknown keys, invalid nested metadata, a cross-field mismatch, or a
+    /// non-canonical spelling (for example reordered fields, leading zeros, or
+    /// a leading `+`).
     // Exact canonical schema validation is intentionally kept together for auditability.
     #[allow(clippy::too_many_lines)]
     pub fn from_canonical_text(text: &str) -> Result<Self, WorkloadContractError> {
@@ -307,6 +313,11 @@ impl WorkloadContract {
             options,
         };
         contract.validate()?;
+        if contract.to_canonical_text() != text {
+            return Err(WorkloadContractError::MalformedCanonicalText(
+                "text is not in canonical form".into(),
+            ));
+        }
         Ok(contract)
     }
 
