@@ -85,3 +85,42 @@ pass over all keys are logical-count only, no hardware benchmark, exact rows
 must be stored separately (memory is not reduced, only traffic), V reads not
 modelled. Next: real Q/K traces, a selection rule that avoids the sort, and a
 combined norm-bucket + quantization bound.
+
+## Natural-trace replay (Qwen3-0.6B, A3-E2)
+
+Setup: same frozen slice and trace as the A3-E1 replay (Qwen3-0.6B revision
+`c1899de2`, 16 WikiText-2 validation samples, layers 0/13/27, Q heads
+0/5/10/15, positions 63/127/255/511 → 768 records, 64–512 visible keys,
+`d = 128`, post-QK-norm post-RoPE vectors; ε ∈ {1e-2, 1e-4}). Provenance,
+hashes and the full table: `evidence/a3-certified-softmax/e2-natural-replay-qwen3-b/`.
+Replay: `cargo run --release -p ada-a5-real-qk-trace --example a3_natural_replay_b -- TRACE`.
+Certificate soundness held on every checked case of this mechanism (observed L1 ≤
+certificate ≤ ε; 0 violations over all 15360 cases of the four mechanisms).
+Logical counts only; no wall-clock, hardware, usefulness or novelty claim.
+
+Result (**mixed, mostly negative on this slice**). Exact rows read / n, and net
+traffic `bits/16 + exact rows / n` (fp16 dense baseline = 1, the document's own
+metric; the screen pass over all `n` keys is counted at `bits/16`, the sort and
+`exp`/`ln` work are not):
+
+| bits | ε | exact rows (all) | net traffic, mean (all) | net, layers 0 / 13 / 27 |
+|---|---|---|---|---|
+| 4 | 1e-2 | 0.983 | 1.233 | 1.250 / 1.200 / 1.250 |
+| 4 | 1e-4 | 0.998 | 1.248 | 1.250 / 1.245 / 1.250 |
+| 6 | 1e-2 | 0.862 | 1.237 | 1.375 / 1.058 / 1.279 |
+| 6 | 1e-4 | 0.981 | 1.356 | 1.375 / 1.324 / 1.370 |
+| 8 | 1e-2 | 0.647 | 1.147 | 1.490 / 1.054 / **0.896** |
+| 8 | 1e-4 | 0.939 | 1.439 | 1.499 / 1.414 / 1.404 |
+
+The only cell below 1 is 8 bits, ε = 1e-2, layer 27 (mean 0.896, median 0.863,
+exact rows 0.396). Averaged over the three layers no (bits, ε) cell beats the
+fp16 dense baseline (best 1.147), and layer 0 reads ≈ 100 % of rows at every
+bit width. Skipping appears only with 8-bit screens, loose ε, and mainly in
+layers 13 and 27 of this slice. This cell was not chosen on a held-out split, so
+it is a descriptive observation of one cell, not a result that generalises. The
+synthetic observation that 4 bits wins on net traffic when selective is not
+reproduced here (selectivity is too low).
+
+Scope: one small model, 3 layers × 4 heads, n ≤ 512, prefill captures, one
+slice (a second CPU capture of the same inputs gave the same table to ≤ 0.01);
+longer contexts, decode steps and other models untested.

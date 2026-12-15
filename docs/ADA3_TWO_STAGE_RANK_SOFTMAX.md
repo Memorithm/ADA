@@ -67,3 +67,39 @@ hardware. Logical MACs ≠ physical performance.
 1. Real Q/K traces (alignment, peakedness) gate all screening work.
 2. Sorted-tail softmax / adaptive witnesses; or move away from certified skipping to
    a different mechanism class (e.g. exact-with-shared-state across queries).
+
+## Natural-trace replay (Qwen3-0.6B, A3-E2)
+
+Setup: same frozen slice and trace as the A3-E1 replay (Qwen3-0.6B revision
+`c1899de2`, 16 WikiText-2 validation samples, layers 0/13/27, Q heads
+0/5/10/15, positions 63/127/255/511 → 768 records, 64–512 visible keys,
+`d = 128`, post-QK-norm post-RoPE vectors; ε ∈ {1e-2, 1e-4}). Provenance,
+hashes and the full table: `evidence/a3-certified-softmax/e2-natural-replay-qwen3-b/`.
+Replay: `cargo run --release -p ada-a5-real-qk-trace --example a3_natural_replay_b -- TRACE`.
+Certificate soundness held on every checked case of this mechanism (observed L1 ≤
+certificate ≤ ε; 0 violations over all 15360 cases of the four mechanisms).
+Logical counts only; no wall-clock, hardware, usefulness or novelty claim.
+
+Result (**negative on this slice**). Per-query MACs / dense (mean over 768
+records, prefill excluded, basis = leading PCA rows of each record's visible
+keys), exactly the rank pairs of the synthetic study:
+
+| (r1, r2) | ε = 1e-2 | ε = 1e-4 | rows completed (ε = 1e-2) |
+|---|---|---|---|
+| (2, 8) | 1.124 | 1.125 | 0.9994 |
+| (2, 16) | 1.254 | 1.257 | 0.9969 |
+| (4, 16) | 1.255 | 1.258 | 0.9969 |
+| (4, 32) | 1.506 | 1.539 | 0.9622 |
+| (8, 32) | 1.509 | 1.542 | 0.9623 |
+| best pair per record (post hoc) | 1.124 | 1.125 | 0.9982 |
+
+No pair beats dense on average in any layer or ε. The values are within 0.005 of
+the single-rank `reduced_rank` replay of A3-E1 at the same `r2` (e.g. 1.254 vs
+1.254 for `r2 = 16`), so on this slice the second stage neither helps nor
+hurts beyond what the screen already costs, consistent with the document's
+synthetic finding that the frontier, not per-key bound tightness, is the
+bottleneck.
+
+Scope: one small model, 3 layers × 4 heads, n ≤ 512, prefill captures, one
+slice (a second CPU capture of the same inputs gave the same table to ≤ 0.01);
+longer contexts, decode steps and other models untested.

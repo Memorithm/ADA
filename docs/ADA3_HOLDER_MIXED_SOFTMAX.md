@@ -49,3 +49,27 @@ Valid certificate, free in MACs. Gain over `norm_sum` is real but small
 dense keys, nil at low scale or tight ε. Absolute savings stay bounded by softmax
 concentration, as in prior cycles. Not measured: real Q/K sparsity (K is rarely
 coordinate-sparse; rotations destroy sparsity), hardware, sort cost vs saved dots.
+
+## Natural-trace replay (Qwen3-0.6B, A3-E2)
+
+Setup: same frozen slice and trace as the A3-E1 replay (Qwen3-0.6B revision
+`c1899de2`, 16 WikiText-2 validation samples, layers 0/13/27, Q heads
+0/5/10/15, positions 63/127/255/511 → 768 records, 64–512 visible keys,
+`d = 128`, post-QK-norm post-RoPE vectors; ε ∈ {1e-2, 1e-4}). Provenance,
+hashes and the full table: `evidence/a3-certified-softmax/e2-natural-replay-qwen3-b/`.
+Replay: `cargo run --release -p ada-a5-real-qk-trace --example a3_natural_replay_b -- TRACE`.
+Certificate soundness held on every checked case of this mechanism (observed L1 ≤
+certificate ≤ ε; 0 violations over all 15360 cases of the four mechanisms).
+Logical counts only; no wall-clock, hardware, usefulness or novelty claim.
+
+Result (**negative on this slice**): the scan read **100 % of key rows** on every
+record at both ε, in every layer (mean and median rows fraction 1.0000), so it
+equals dense in MACs: the three Hölder bounds never certified a negligible tail.
+A likely cause is the large gap between norm-based bounds and the real logits
+measured in A3-E1 (Cauchy–Schwarz bound above the true max logit by a median of
+35–678 logits); the Hölder bounds' own gap was not measured separately. The
+per-query sort of the `n` bounds is paid for nothing.
+
+Scope: one small model, 3 layers × 4 heads, n ≤ 512, prefill captures, one
+slice (a second CPU capture of the same inputs gave the same table to ≤ 0.01);
+longer contexts, decode steps and other models untested.

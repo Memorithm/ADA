@@ -1,0 +1,103 @@
+capture_id=qwen3-0.6b-e4-wikitext2raw-val16-evidence
+model=Qwen/Qwen3-0.6B revision=c1899de289a04d12100db370d81485cdf75e47ca
+records=768
+cases=15360 soundness_violations=0
+soundness centered cases=1536 violations=0 max_err_over_cert=0.000e0
+soundness holder cases=1536 violations=0 max_err_over_cert=0.000e0
+soundness quant_screen_b4 cases=1536 violations=0 max_err_over_cert=4.668e-2
+soundness quant_screen_b6 cases=1536 violations=0 max_err_over_cert=4.287e-1
+soundness quant_screen_b8 cases=1536 violations=0 max_err_over_cert=8.164e-1
+soundness two_stage_r2_16 cases=1536 violations=0 max_err_over_cert=2.862e-1
+soundness two_stage_r2_8 cases=1536 violations=0 max_err_over_cert=1.819e-3
+soundness two_stage_r4_16 cases=1536 violations=0 max_err_over_cert=2.862e-1
+soundness two_stage_r4_32 cases=1536 violations=0 max_err_over_cert=4.129e-1
+soundness two_stage_r8_32 cases=1536 violations=0 max_err_over_cert=4.129e-1
+method	layer	eps	rows_mean	rows_median	cost_mean	cost_median	(cost: holder=rows, centered=MACs/dense, quant_screen=bits/16+rows, two_stage=MACs/dense)
+centered	0	1e-2	1.0000	1.0000	1.0073	1.0078
+centered	0	1e-4	1.0000	1.0000	1.0073	1.0078
+centered	13	1e-2	1.0000	1.0000	1.0073	1.0078
+centered	13	1e-4	1.0000	1.0000	1.0073	1.0078
+centered	27	1e-2	1.0000	1.0000	1.0073	1.0078
+centered	27	1e-4	1.0000	1.0000	1.0073	1.0078
+holder	0	1e-2	1.0000	1.0000	1.0000	1.0000
+holder	0	1e-4	1.0000	1.0000	1.0000	1.0000
+holder	13	1e-2	1.0000	1.0000	1.0000	1.0000
+holder	13	1e-4	1.0000	1.0000	1.0000	1.0000
+holder	27	1e-2	1.0000	1.0000	1.0000	1.0000
+holder	27	1e-4	1.0000	1.0000	1.0000	1.0000
+quant_screen_b4	0	1e-2	1.0000	1.0000	1.2500	1.2500
+quant_screen_b4	0	1e-4	1.0000	1.0000	1.2500	1.2500
+quant_screen_b4	13	1e-2	0.9474	0.9688	1.1974	1.2188
+quant_screen_b4	13	1e-4	0.9952	1.0000	1.2452	1.2500
+quant_screen_b4	27	1e-2	1.0000	1.0000	1.2500	1.2500
+quant_screen_b4	27	1e-4	1.0000	1.0000	1.2500	1.2500
+quant_screen_b6	0	1e-2	1.0000	1.0000	1.3750	1.3750
+quant_screen_b6	0	1e-4	1.0000	1.0000	1.3750	1.3750
+quant_screen_b6	13	1e-2	0.6788	0.7227	1.0538	1.0977
+quant_screen_b6	13	1e-4	0.9456	0.9688	1.3206	1.3438
+quant_screen_b6	27	1e-2	0.9009	0.9219	1.2759	1.2969
+quant_screen_b6	27	1e-4	0.9949	1.0000	1.3699	1.3750
+quant_screen_b8	0	1e-2	0.9901	1.0000	1.4901	1.5000
+quant_screen_b8	0	1e-4	0.9993	1.0000	1.4993	1.5000
+quant_screen_b8	13	1e-2	0.5503	0.5859	1.0503	1.0859
+quant_screen_b8	13	1e-4	0.9094	0.9395	1.4094	1.4395
+quant_screen_b8	27	1e-2	0.3804	0.3613	0.8804	0.8613
+quant_screen_b8	27	1e-4	0.9005	0.9180	1.4005	1.4180
+two_stage_best_posthoc	0	1e-2	0.9946	1.0000	1.1229	1.0958
+two_stage_best_posthoc	0	1e-4	1.0000	1.0000	1.1250	1.1292
+two_stage_best_posthoc	13	1e-2	0.9997	1.0000	1.1247	1.1292
+two_stage_best_posthoc	13	1e-4	1.0000	1.0000	1.1250	1.1292
+two_stage_best_posthoc	27	1e-2	1.0000	1.0000	1.1250	1.1292
+two_stage_best_posthoc	27	1e-4	1.0000	1.0000	1.1250	1.1292
+two_stage_r2_16	0	1e-2	0.9943	1.0000	1.2514	1.1954
+two_stage_r2_16	0	1e-4	0.9997	1.0000	1.2567	1.2424
+two_stage_r2_16	13	1e-2	0.9967	1.0000	1.2538	1.2346
+two_stage_r2_16	13	1e-4	1.0000	1.0000	1.2570	1.2659
+two_stage_r2_16	27	1e-2	0.9997	1.0000	1.2567	1.2581
+two_stage_r2_16	27	1e-4	1.0000	1.0000	1.2571	1.2659
+two_stage_r2_8	0	1e-2	0.9984	1.0000	1.1233	1.0958
+two_stage_r2_8	0	1e-4	1.0000	1.0000	1.1250	1.1292
+two_stage_r2_8	13	1e-2	0.9997	1.0000	1.1247	1.1292
+two_stage_r2_8	13	1e-4	1.0000	1.0000	1.1250	1.1292
+two_stage_r2_8	27	1e-2	1.0000	1.0000	1.1250	1.1292
+two_stage_r2_8	27	1e-4	1.0000	1.0000	1.1250	1.1292
+two_stage_r4_16	0	1e-2	0.9943	1.0000	1.2521	1.1958
+two_stage_r4_16	0	1e-4	0.9997	1.0000	1.2574	1.2432
+two_stage_r4_16	13	1e-2	0.9967	1.0000	1.2545	1.2354
+two_stage_r4_16	13	1e-4	1.0000	1.0000	1.2577	1.2666
+two_stage_r4_16	27	1e-2	0.9997	1.0000	1.2574	1.2588
+two_stage_r4_16	27	1e-4	1.0000	1.0000	1.2578	1.2666
+two_stage_r4_32	0	1e-2	0.9572	0.9961	1.5011	1.4067
+two_stage_r4_32	0	1e-4	0.9901	1.0000	1.5339	1.4463
+two_stage_r4_32	13	1e-2	0.9678	0.9844	1.5116	1.4307
+two_stage_r4_32	13	1e-4	0.9983	1.0000	1.5421	1.5479
+two_stage_r4_32	27	1e-2	0.9629	0.9922	1.5068	1.4463
+two_stage_r4_32	27	1e-4	0.9966	1.0000	1.5405	1.5557
+two_stage_r8_32	0	1e-2	0.9575	0.9961	1.5040	1.4082
+two_stage_r8_32	0	1e-4	0.9901	1.0000	1.5367	1.4492
+two_stage_r8_32	13	1e-2	0.9678	0.9844	1.5144	1.4336
+two_stage_r8_32	13	1e-4	0.9983	1.0000	1.5449	1.5508
+two_stage_r8_32	27	1e-2	0.9629	0.9922	1.5095	1.4492
+two_stage_r8_32	27	1e-4	0.9966	1.0000	1.5432	1.5586
+centered	all	1e-2	1.0000	1.0000	1.0073	1.0078
+centered	all	1e-4	1.0000	1.0000	1.0073	1.0078
+holder	all	1e-2	1.0000	1.0000	1.0000	1.0000
+holder	all	1e-4	1.0000	1.0000	1.0000	1.0000
+quant_screen_b4	all	1e-2	0.9825	1.0000	1.2325	1.2500
+quant_screen_b4	all	1e-4	0.9984	1.0000	1.2484	1.2500
+quant_screen_b6	all	1e-2	0.8599	0.9258	1.2349	1.3008
+quant_screen_b6	all	1e-4	0.9801	1.0000	1.3551	1.3750
+quant_screen_b8	all	1e-2	0.6403	0.6562	1.1403	1.1562
+quant_screen_b8	all	1e-4	0.9364	0.9668	1.4364	1.4668
+two_stage_best_posthoc	all	1e-2	0.9981	1.0000	1.1242	1.0958
+two_stage_best_posthoc	all	1e-4	1.0000	1.0000	1.1250	1.1292
+two_stage_r2_16	all	1e-2	0.9969	1.0000	1.2540	1.1954
+two_stage_r2_16	all	1e-4	0.9999	1.0000	1.2569	1.2424
+two_stage_r2_8	all	1e-2	0.9994	1.0000	1.1243	1.0958
+two_stage_r2_8	all	1e-4	1.0000	1.0000	1.1250	1.1292
+two_stage_r4_16	all	1e-2	0.9969	1.0000	1.2547	1.1958
+two_stage_r4_16	all	1e-4	0.9999	1.0000	1.2576	1.2432
+two_stage_r4_32	all	1e-2	0.9626	0.9922	1.5065	1.4067
+two_stage_r4_32	all	1e-4	0.9950	1.0000	1.5388	1.4463
+two_stage_r8_32	all	1e-2	0.9627	0.9922	1.5093	1.4082
+two_stage_r8_32	all	1e-4	0.9950	1.0000	1.5416	1.4492
