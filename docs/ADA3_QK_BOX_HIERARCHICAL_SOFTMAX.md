@@ -166,3 +166,16 @@ evaluations faster than they remove rows.
 Scope: one small model, 3 layers × 4 heads, n ≤ 512, prefill captures, one
 slice (a second CPU capture of the same inputs gave the same table to ≤ 0.006);
 longer contexts, decode steps and other models untested.
+
+### Deterministic re-run (A3-E6)
+
+The numbers above come from the multithreaded, non-bit-exact capture (Q/K trace `f7d05dc4...`). A3-E6 re-ran the same example on a deterministic single-thread capture taken in one pass (Q/K `7c23b20d...`, byte-identical over three captures; see `evidence/a3-certified-softmax/e6-deterministic-prefill-qwen3-f/`). Mean over the 768 records, layer "all"; the old column is the one quoted above. The verdict is unchanged; the largest change in this table is 0.0001. 0 soundness violations on the new trace.
+
+| variant | eps | rows read (old -> new) | cost (old -> new) |
+|---|---|---|---|
+| qk_hier_b16_d1 | 1e-2 | 1.0000 -> 1.0000 | 1.2500 -> 1.2500 |
+| qk_hier_b16_d2 | 1e-2 | 1.0000 -> 1.0000 | 1.5000 -> 1.5000 |
+| qk_hier_b16_d3 | 1e-2 | 0.9875 -> 0.9874 | 1.9875 -> 1.9874 |
+| qk_hier_b32_d1 | 1e-2 | 1.0000 -> 1.0000 | 1.1250 -> 1.1250 |
+| qk_hier_b32_d2 | 1e-2 | 1.0000 -> 1.0000 | 1.2500 -> 1.2500 |
+| qk_hier_b32_d3 | 1e-2 | 1.0000 -> 1.0000 | 1.5000 -> 1.5000 |

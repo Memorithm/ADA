@@ -113,3 +113,14 @@ bound `‖u‖ρ_k` stays large at small r. This answers "Next 1" for this slice
 the synthetic win regime (low-rank keys, aligned peaked queries, logit std 3,
 n up to 4096) is not observed here. Scope: one small model, 3 layers × 4
 heads, n ≤ 512, prefill only; longer contexts and other models untested.
+
+### Deterministic re-run (A3-E6)
+
+The numbers above come from the multithreaded, non-bit-exact capture (Q/K trace `f7d05dc4...`). A3-E6 re-ran the same example on a deterministic single-thread capture taken in one pass (Q/K `7c23b20d...`, byte-identical over three captures; see `evidence/a3-certified-softmax/e6-deterministic-prefill-qwen3-f/`). Mean over the 768 records, layer "all"; the old column is the one quoted above. The verdict is unchanged; the largest change in this table is 0.0003. 0 soundness violations on the new trace.
+
+| variant | eps | rows read (old -> new) | cost (old -> new) |
+|---|---|---|---|
+| reduced_rank_r16 | 1e-2 | 0.9969 -> 0.9969 | 1.2538 -> 1.2537 |
+| reduced_rank_r32 | 1e-2 | 0.9622 -> 0.9625 | 1.5052 -> 1.5054 |
+| reduced_rank_r4 | 1e-2 | 0.9999 -> 0.9999 | 1.0614 -> 1.0614 |
+| reduced_rank_r8 | 1e-2 | 0.9994 -> 0.9994 | 1.1242 -> 1.1241 |

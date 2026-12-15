@@ -74,9 +74,11 @@ slice already exist, but the raw traces are not stored in this repository, so
 the A3 mechanisms have not been replayed on them. Since then, PR #86 replayed three of them on a regenerated capture of that slice (see "Natural-trace replay (A3-E1, PR #86)" below). Replaying the two most
 promising mechanisms (`reduced_rank`, `norm_order` + `norm_sum`) on a frozen
 natural slice was the natural next evidence step; PR #86 did it (results below).
-Four more were replayed in A3-E2, five more in A3-E3 and five more in A3-E4, and the last one, `temporal_anchor`, in A3-E5 on a deterministic greedy-decoding capture (below); all eighteen have now been replayed on natural traces.
+Four more were replayed in A3-E2, five more in A3-E3 and five more in A3-E4, and the last one, `temporal_anchor`, in A3-E5 on a deterministic greedy-decoding capture (below); all eighteen have now been replayed on natural traces. A3-E6 re-ran A3-E1 to A3-E4 on a deterministic single-thread capture (Q, K, V from one pass); the A3-E1 to A3-E4 sections keep the original multithreaded-trace numbers and each section names its trace.
 
 ## Natural-trace replay (A3-E1, PR #86)
+
+Trace: multithreaded capture, Q/K trace `f7d05dc4...` (second capture `20c245c0...`), not bit-exact. Deterministic re-run: A3-E6 below.
 
 Scope: Qwen3-0.6B (revision `c1899de2`), CPU capture, 16 WikiText-2 validation
 samples (frozen E4 row intervals), layers 0/13/27, Q heads 0/5/10/15, query
@@ -99,6 +101,8 @@ small slice.
 
 ## Natural-trace replay, part 2 (A3-E2)
 
+Trace: same multithreaded Q/K trace `f7d05dc4...`. Deterministic re-run: A3-E6 below.
+
 Scope: same slice and trace as A3-E1 (Qwen3-0.6B revision `c1899de2`, 16
 WikiText-2 validation samples, 768 records, layers 0/13/27, n <= 512, d = 128,
 epsilon in {1e-2, 1e-4}); logical costs only; no wall-clock, hardware,
@@ -115,6 +119,8 @@ the table above are unchanged; the per-mechanism documents carry the details.
 - Scope limits: one small model, 3 layers x 4 heads, n <= 512, prefill captures; PCA bases are fitted on each record's own keys; longer contexts, decode steps and other models untested.
 
 ## Natural-trace replay, part 3 (A3-E3)
+
+Trace: same multithreaded Q/K trace `f7d05dc4...`. Deterministic re-run: A3-E6 below.
 
 Scope: same slice and trace as A3-E1/E2 (Qwen3-0.6B revision `c1899de2`, 16
 WikiText-2 validation samples, 768 records, layers 0/13/27, n <= 512, d = 128,
@@ -134,6 +140,8 @@ table above are unchanged; the per-mechanism documents carry the details.
 With A3-E1 to A3-E3, twelve of the eighteen mechanisms have been replayed on a natural slice; none shows a net MAC or row saving averaged over this slice. The only cells below dense are the exp-count and token-count of the score-level mechanisms (which still pay all dots) and one layer-level cell of quant_screen (A3-E2).
 
 ## Natural-trace replay, part 4 (A3-E4)
+
+Trace: same multithreaded Q/K trace `f7d05dc4...` and a separately captured multithreaded V trace `3ae8aeda...`. Deterministic re-run with K and V from one pass: A3-E6 below.
 
 Scope: same slice and Q/K trace as A3-E1 to A3-E3 (Qwen3-0.6B revision `c1899de2`,
 16 WikiText-2 validation samples, 768 records, layers 0/13/27, n <= 512, d = 128,
@@ -159,6 +167,8 @@ With A3-E1 to A3-E4, seventeen of the eighteen mechanisms have been replayed on 
 
 ## Natural decoding replay, part 5 (A3-E5)
 
+Trace: deterministic single-thread decoding trace `d05008cc...` (bit-exact over three captures).
+
 Scope: a new deterministic CPU greedy-decoding capture (Qwen3-0.6B revision
 `c1899de2`, bf16, eager attention; first four prompts of the A3-E1 WikiText-2
 slice truncated to 128 tokens; 48 greedy steps; layers 0/13/27, query heads
@@ -175,6 +185,34 @@ full tables: `evidence/a3-certified-softmax/e5-natural-decode-qwen3-e/`.
 - Scope limits: one small model, 4 prompts, 48 greedy steps, n <= 176, 3 layers x 4 heads, CPU bf16, one host; longer contexts, sampling and other models untested.
 
 With A3-E1 to A3-E5, all eighteen mechanisms have been replayed on natural Qwen3-0.6B traces (seventeen on the prefill slice, `temporal_anchor` on the decoding capture). None shows a net MAC or row saving averaged over its slice; the below-dense cells that exist are the exp-count and token-count of the score-level mechanisms (which still pay all dots, A3-E3), one layer-level cell of `quant_screen` (A3-E2) and one loose-budget cell of `value_radius` (A3-E4).
+
+## Deterministic re-run of A3-E1 to A3-E4 (A3-E6)
+
+Scope: a new deterministic CPU prefill capture of the A3-E1 slice (Qwen3-0.6B revision `c1899de2`, bf16, eager; 16 WikiText-2 validation samples, layers 0/13/27, Q heads 0/5/10/15, positions 63/127/255/511, n <= 512, d = 128), with one thread (OMP/MKL = 1, `torch.set_num_threads(1)`, `torch.use_deterministic_algorithms(True)`, seed 0) and Q, K and V taken from the **same forward pass** (new tool `tools/capture_qwen3_prefill_qkv.py`; unchanged ADAQK01 / ADAV01 formats). The A3-E1 to A3-E4 replay examples were run unchanged on it. Logical costs only; no wall-clock, hardware, usefulness or novelty claim. Provenance, hashes, replays and the full old-vs-new table: `evidence/a3-certified-softmax/e6-deterministic-prefill-qwen3-f/`.
+
+Traces (not committed): Q/K `7c23b20dd5dbf9cdb3776d7fc271ced42ffe8080e2842e94b47ed98bad227d40`, V `6137f4d252164de1d68706f2df957e7fa7e6f2a40fa5ca5387c275ef2722f99e`. Three single-thread captures (two concurrent, one sequential) gave byte-identical files; an 8-thread control gave different bytes (Q/K `d9147f49…`, V `92dfee41…`). One host and torch build only; cross-host bit-exactness untested.
+
+Trace used by each earlier result (kept unchanged above for history):
+
+| part | Q/K trace | V trace | note |
+|---|---|---|---|
+| A3-E1 to A3-E4 tables | `f7d05dc4…` (8-thread, not bit-exact); second capture `20c245c0…` | E4 value_radius: `3ae8aeda…`; second `9b64b23d…` (separate pass from Q/K) | published numbers |
+| A3-E5 (decoding) | `d05008cc…` (1 thread, bit-exact x3) | not captured | not re-run here |
+| A3-E6 (this section) | `7c23b20d…` (1 thread, bit-exact x3) | `6137f4d2…` (same pass) | re-run |
+
+Result: **no verdict changes; numbers move slightly.**
+
+- Soundness: same case counts (9216 / 15360 / 29184 / 23808 for the four parts), 0 violations. Largest observed error / certificate ratios: 0.485 (A3-E1 mechanisms; old 0.549), 0.815 (E2; old 0.834), 0.819 (E3; unchanged), 0.999 (E4 cone families; unchanged), value_radius suffix-centered 0.805 (old 0.853).
+- Over all 105 (method, epsilon) cells at layer "all", the largest change of mean rows or mean cost is 0.027 (value_radius suffix-centered, rho = 0.5); every other cell moves by less than 0.007 (next largest: quant_screen 8 bits 0.0065, two_stat B = 8 0.0052, block_sparse B = 8 0.0041).
+- A3-E1: reduced_rank MACs / dense at epsilon 1e-2: r4 1.0614, r8 1.1241, r16 1.2537, r32 1.5054 (old 1.0614 / 1.1242 / 1.2538 / 1.5052); norm_order and norm_sum still read 100 % of rows. Geometry: logit std 2.90 / 2.49 / 2.23 (old 2.90 / 2.48 / 2.22), key-norm CV 0.269 / 0.052 / 0.119, Cauchy-Schwarz gap median 678 / 34 / 98 logits (old 678 / 35 / 98).
+- A3-E2: holder and centered unchanged (1.000 and 1.0073). two_stage best pair 1.1242 (old 1.1242). quant_screen net traffic 8 bits epsilon 1e-2: 1.1403 overall (old 1.1468), layer 27 0.880 (old 0.896): the single layer-level cell below 1 remains, still descriptive only.
+- A3-E3: proj_order, qk_box and qk_hierarchy unchanged to within 0.0001 (all still at or above dense cost). Tokens exponentiated at epsilon 1e-2: block_sparse 0.731 / 0.819 / 0.896 for B = 8/16/32 (old 0.735 / 0.821 / 0.896), two_stat 0.679 / 0.783 / 0.873 (old 0.684 / 0.785 / 0.875); layer 27, B = 8: 0.498 and 0.427 (old 0.508 and 0.436). Exp counts including bounds and dots unchanged in direction.
+- A3-E4: split_dim 1.000; pca_split m = 16/32/64 MACs / dense 1.935 / 1.909 / 1.806 (old 1.935 / 1.909 / 1.808); cone_bucket rows 0.944 / 0.770 / 0.994 with total dots 1.158 / 1.264 / 1.046 (old 0.944 / 0.774 / 0.994, 1.159 / 1.266 / 1.046), best cell layer 13 (1.1, 0.9) rows 0.570 (old 0.571), total dots 1.456 (old 1.462), no cell below dense cost; cone_tree leaf 4 rows 0.954 / total 1.683, leaf 16 rows 0.999 / total 1.196 (old 0.955 / 1.683, 0.999 / 1.197).
+- value_radius, with K and V now from the same pass: still 100 % of rows read in every cell except suffix-centered at rho = 0.5, where the fraction of rows read is 0.943 overall (old 0.970), layer 13 0.836 (old 0.917), layers 0/27 0.998 / 0.996 (old 0.998 / 0.996). This is the one place the earlier non-bit-exact, two-pass trace gave a visibly different number (a 0.027 shift overall, 0.081 at layer 13), in the direction of a larger loose-budget skip; the verdict (negative except for a loose output budget of rho = 0.5, output quality unmeasured) is unchanged.
+- Layer-level cells (256 records each) move more than overall means: largest differences of the layer means are 0.081 (value_radius suffix-centered, rho = 0.5, layer 13), 0.016 (quant_screen 8 bits, layer 27, the one cell below dense cost: 0.880 vs 0.896), 0.011 (block_sparse B = 8, layer 27) and 0.010 (two_stat B = 8, layer 27); all other layer means move by less than 0.01. Layer-level medians of the block-count mechanisms move by up to 0.0625 (block_sparse B = 32, layer 27), a one-block step of 16 blocks.
+- Scope limits: one small model, 3 layers x 4 heads, n <= 512, prefill, one slice, CPU bf16, one host; the multithreaded traces were not repaired, only superseded for these numbers; longer contexts, other models and sampling untested.
+
+With A3-E6 the published A3-E1 to A3-E4 figures are confirmed on a bit-reproducible trace to within the changes listed above. `temporal_anchor` (A3-E5) already used a bit-reproducible trace.
 
 ## Maintenance
 
