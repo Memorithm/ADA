@@ -499,4 +499,192 @@ mod tests {
         assert_eq!(evaluated_keys(&left), evaluated_keys(&right));
         assert_eq!(decisions(&left), decisions(&right));
     }
+
+    struct FailingEvaluator;
+
+    impl ObjectiveEvaluator<u64, u64> for FailingEvaluator {
+        type Error = &'static str;
+
+        fn evaluate(
+            &mut self,
+            _candidate: &SearchCandidate<u64>,
+            _active_fixtures: &[Fixture<u64>],
+        ) -> Result<ObjectiveVector, Self::Error> {
+            Err("evaluator infrastructure down")
+        }
+    }
+
+    struct StatusEvaluator(CorrectnessStatus);
+
+    impl ObjectiveEvaluator<u64, u64> for StatusEvaluator {
+        type Error = Infallible;
+
+        fn evaluate(
+            &mut self,
+            _candidate: &SearchCandidate<u64>,
+            _active_fixtures: &[Fixture<u64>],
+        ) -> Result<ObjectiveVector, Self::Error> {
+            Ok(ObjectiveVector::new(self.0))
+        }
+    }
+
+    /// Counts evaluations and records which candidates reached the objective stage.
+    struct CountingEvaluator {
+        seen: std::rc::Rc<std::cell::RefCell<Vec<u64>>>,
+    }
+
+    impl ObjectiveEvaluator<u64, u64> for CountingEvaluator {
+        type Error = Infallible;
+
+        fn evaluate(
+            &mut self,
+            candidate: &SearchCandidate<u64>,
+            active_fixtures: &[Fixture<u64>],
+        ) -> Result<ObjectiveVector, Self::Error> {
+            self.seen.borrow_mut().push(*candidate.candidate());
+            ProvisionalCost.evaluate(candidate, active_fixtures)
+        }
+    }
+
+    /// Same cost for every survivor, so no survivor dominates another.
+    struct FlatCost;
+
+    impl ObjectiveEvaluator<u64, u64> for FlatCost {
+        type Error = Infallible;
+
+        fn evaluate(
+            &mut self,
+            _candidate: &SearchCandidate<u64>,
+            _active_fixtures: &[Fixture<u64>],
+        ) -> Result<ObjectiveVector, Self::Error> {
+            Ok(ObjectiveVector::new(CorrectnessStatus::Provisional)
+                .with_logical(LogicalCost {
+                    flops: Some(10),
+                    qk_evaluations: None,
+                    transcendental_operations: None,
+                    value_operations: None,
+                })
+                .expect("test logical objective is valid"))
+        }
+    }
+
+    fn run_with<E: ObjectiveEvaluator<u64, u64>>(
+        evaluator: E,
+        fixtures: Vec<Fixture<u64>>,
+    ) -> Result<DiscoveryResult<u64, u64>, DiscoveryError> {
+        DiscoveryEngine::new(
+            search(),
+            RejectMatchingFixture,
+            NoAdversary,
+            evaluator,
+            cegis_config(),
+            fixtures,
+        )
+        .run_to_end()
+    }
+
+    #[test]
+    fn evaluator_failure_aborts_the_run_with_its_message() {
+        let error = run_with(FailingEvaluator, vec![fixture()])
+            .err()
+            .expect("evaluator failure must abort");
+        assert_eq!(
+            error,
+            DiscoveryError::EvaluatorFailure("evaluator infrastructure down".into())
+        );
+        assert!(error.to_string().contains("evaluator infrastructure down"));
+    }
+
+    #[test]
+    fn every_non_provisional_status_is_rejected() {
+        for status in [
+            CorrectnessStatus::Unknown,
+            CorrectnessStatus::Falsified,
+            CorrectnessStatus::Qualified,
+        ] {
+            let error = run_with(StatusEvaluator(status), vec![fixture()])
+                .err()
+                .expect("non-provisional status must fail");
+            assert_eq!(error, DiscoveryError::InvalidSurvivorCorrectness(status));
+        }
+        assert!(
+            run_with(
+                StatusEvaluator(CorrectnessStatus::Provisional),
+                vec![fixture()]
+            )
+            .is_ok()
+        );
+    }
+
+    #[test]
+    fn rejected_candidate_never_reaches_the_objective_evaluator() {
+        let seen = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let result = run_with(
+            CountingEvaluator {
+                seen: std::rc::Rc::clone(&seen),
+            },
+            vec![fixture()],
+        )
+        .unwrap();
+        let seen = seen.borrow();
+        assert_eq!(seen.len(), result.cegis().survivors().len());
+        assert!(!seen.contains(&1), "rejected candidate 1 was evaluated");
+        assert_eq!(*seen, vec![0, 2]);
+    }
+
+    #[test]
+    fn no_initial_fixture_keeps_every_candidate_and_ties_stay_on_the_frontier() {
+        let result = run_with(FlatCost, Vec::new()).unwrap();
+        assert_eq!(result.cegis().rejected().len(), 0);
+        assert_eq!(result.evaluated().len(), 3);
+        // Identical objective vectors: nothing strictly dominates anything else.
+        assert_eq!(result.pareto().entries().len(), 3);
+        for (index, item) in result.evaluated().iter().enumerate() {
+            assert_eq!(*item.candidate().candidate(), u64::try_from(index).unwrap());
+            assert_eq!(
+                item.objectives().correctness(),
+                CorrectnessStatus::Provisional
+            );
+        }
+        // Every Pareto payload indexes back into the evaluated vector.
+        for entry in result.pareto().entries() {
+            assert!(*entry.payload() < result.evaluated().len());
+        }
+    }
+
+    #[test]
+    fn all_candidates_rejected_yields_an_empty_but_successful_result() {
+        let fixtures = vec![
+            Fixture::new("reject-zero", "value=0\n", 0).unwrap(),
+            fixture(),
+            Fixture::new("reject-two", "value=2\n", 2).unwrap(),
+        ];
+        let seen = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let result = run_with(
+            CountingEvaluator {
+                seen: std::rc::Rc::clone(&seen),
+            },
+            fixtures,
+        )
+        .unwrap();
+        assert_eq!(result.cegis().rejected().len(), 3);
+        assert!(result.evaluated().is_empty());
+        assert!(result.pareto().entries().is_empty());
+        assert!(seen.borrow().is_empty());
+    }
+
+    #[test]
+    fn error_display_and_conversions_are_stable() {
+        assert_eq!(
+            DiscoveryError::EvaluatorFailure("x".into()).to_string(),
+            "objective evaluator failed: x"
+        );
+        assert!(
+            DiscoveryError::InvalidSurvivorCorrectness(CorrectnessStatus::Unknown)
+                .to_string()
+                .contains("must be provisional")
+        );
+        let objective: DiscoveryError = ObjectiveError::InvalidField("candidate_key").into();
+        assert!(matches!(objective, DiscoveryError::Objective(_)));
+    }
 }
