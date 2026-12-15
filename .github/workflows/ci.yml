@@ -13,7 +13,15 @@ on:
     - cron: "43 4 * * 1"
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  # pull_request: one group per PR ref, so a newer push cancels the stale run.
+  # push to main (and schedule / workflow_dispatch): the commit SHA is part of the
+  # group, so every main commit gets its own group. Without it all main pushes share
+  # one group, and GitHub keeps only one pending run per group: a push that arrives
+  # while a run is in progress and another is pending cancels the pending one, even
+  # with cancel-in-progress false (observed on runs 49456489959, 49455396211,
+  # 49441924592, which have no jobs at all).
+  group: >-
+    ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}${{ github.event_name != 'pull_request' && format('-{0}', github.sha) || '' }}
   # Supersede stale PR runs only. Never cancel a main/schedule run (a full Miri run
   # is long and its result is the record for that commit).
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
