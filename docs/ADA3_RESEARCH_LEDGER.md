@@ -71,10 +71,32 @@ peakedness, norm spread, query drift) have not been used for any ADA-A3
 mechanism. All figures above are synthetic. The Qwen3 capture path
 (`docs/A5_E4_QWEN3_CAPTURE.md`, `tools/capture_qwen3_e4.py`) and the A5/A2 natural
 slice already exist, but the raw traces are not stored in this repository, so
-the A3 mechanisms have not been replayed on them. Replaying the two most
+the A3 mechanisms have not been replayed on them. Since then, PR #86 replayed three of them on a regenerated capture of that slice (see "Natural-trace replay (A3-E1, PR #86)" below). Replaying the two most
 promising mechanisms (`reduced_rank`, `norm_order` + `norm_sum`) on a frozen
-natural slice is the natural next evidence step, before any further synthetic
-mechanism is added.
+natural slice was the natural next evidence step; PR #86 did it (results below).
+The remaining fifteen mechanisms have not been replayed on natural traces.
+
+## Natural-trace replay (A3-E1, PR #86)
+
+Scope: Qwen3-0.6B (revision `c1899de2`), CPU capture, 16 WikiText-2 validation
+samples (frozen E4 row intervals), layers 0/13/27, Q heads 0/5/10/15, query
+positions 63/127/255/511: 768 records, 64-512 visible keys, `d = 128`;
+epsilon in {1e-2, 1e-4}. Logical costs only (rows read, per-query MACs); no
+wall-clock, hardware, usefulness or novelty claim. Provenance, hashes and full
+table: `evidence/a3-certified-softmax/e1-natural-replay-qwen3/`.
+
+- Soundness: 9216 checked cases, 0 violations; largest observed L1 / certificate ratio 0.549.
+- `reduced_rank`: NEGATIVE on this slice. Mean per-query MACs / dense: r4 1.061, r8 1.124, r16 1.254, r32 1.505 at epsilon 1e-2 (1.062 / 1.125 / 1.257 / 1.538 at epsilon 1e-4); best rank per record chosen post hoc: 1.061. 0.96-1.00 of rows still completed exactly.
+- `norm_order`: NEGATIVE on this slice. 100 % of key rows read on every record at both epsilon.
+- `norm_sum`: NEGATIVE on this slice. 100 % of key rows read on every record at both epsilon.
+- Measured geometry: logit std 2.2-2.9 (mean per layer); key-norm coefficient of variation 0.27 / 0.05 / 0.12; Cauchy-Schwarz logit bound above the true max logit by a median 678 / 35 / 98 logits (layers 0/13/27).
+- Reproducibility caveat: two CPU captures with identical inputs gave different trace bytes (`f7d05dc4...` vs `20c245c0...`); replay tables agree, verdicts unchanged.
+- Provenance note (not a correction): the E5c provenance (`evidence/a5-hierarchical-bounds/e5c-geometry-survey/PROVENANCE.md`) cites trace SHA-256 `9e7eda5d...`, captured on Thor with torch 2.10.0+cpu from a JSONL with SHA-256 `7372e74e...`. A3-E1 used trace `f7d05dc4...`, captured on x86_64 with torch 2.15.0+cpu from JSONL `16811cad...`. Same model revision and same selection rule, different serialized inputs, host and torch version; the E5c artifact itself is not available here, so byte equivalence was not checked.
+- Scope limits: one small model, 3 layers x 4 heads, n <= 512, prefill captures; longer contexts, decode steps and other models untested.
+
+This partially answers the open question above for three mechanisms on one
+small slice; the other fifteen mechanisms have not been replayed on natural
+traces.
 
 ## Maintenance
 
