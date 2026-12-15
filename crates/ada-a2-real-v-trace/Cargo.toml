@@ -14,3 +14,4 @@ ada-a4-entmax-bnb = { path = "../ada-a4-entmax-bnb" }
 ada-a4-qk-box = { path = "../ada-a4-qk-box" }
 ada-a5-hierarchical-bounds = { path = "../ada-a5-hierarchical-bounds" }
 ada-a5-real-qk-trace = { path = "../ada-a5-real-qk-trace" }
+ada-a3-certified-softmax = { path = "../ada-a3-certified-softmax" }

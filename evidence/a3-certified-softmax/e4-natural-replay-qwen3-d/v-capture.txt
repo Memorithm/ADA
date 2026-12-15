@@ -1,0 +1,14 @@
+Loading weights:   0%|          | 0/311 [00:00<?, ?it/s]Loading weights:  61%|██████▏   | 191/311 [00:00<00:00, 1869.49it/s]Loading weights: 100%|██████████| 311/311 [00:00<00:00, 1911.31it/s]
+capture_status=complete
+format=ADAV01
+tensor_stage=attention_value_input_pre_repeat_kv
+sample_count=16
+record_count=384
+source_dtype=bfloat16
+q_heads=16
+kv_heads=8
+q_per_kv=2
+head_dim=128
+sequence_length=512
+samples_sha256=16811cad3f28a91e37c014c9d981102c3801e0b8f24a13b29a651d2fb8085a03
+trace_sha256=3ae8aeda50139014729f5099fe598f420ba9e0ae295492b5377fd96b75651a89

@@ -59,3 +59,37 @@ so the centroid dots cost as much as the saved rows: total dots exceed `n`
 n) and are modest. The cone adds nothing a hierarchy over buckets would not
 need to fix; a multi-level cone tree (centroid pruning of whole subtrees) is the
 natural next test. Logical counts only; no hardware claim.
+
+## Natural-trace replay (Qwen3-0.6B, A3-E4)
+
+Setup: same frozen slice and trace as the A3-E1/E2/E3 replays (Qwen3-0.6B
+revision `c1899de2`, 16 WikiText-2 validation samples, layers 0/13/27, Q heads
+0/5/10/15, positions 63/127/255/511 → 768 records, 64–512 visible keys,
+`d = 128`, post-QK-norm post-RoPE vectors; ε ∈ {1e-2, 1e-4}). Provenance,
+hashes and the full table: `evidence/a3-certified-softmax/e4-natural-replay-qwen3-d/`.
+Replay: `cargo run --release -p ada-a2-real-v-trace --example a3_natural_replay_d -- QK_TRACE V_TRACE`.
+Certificate soundness held on every checked case of this mechanism (observed
+error ≤ certificate ≤ budget; 0 violations over all 23808 cases of the five
+mechanism families). Logical counts only; no wall-clock, hardware, usefulness or
+novelty claim.
+
+Result (**negative on this slice**). Key rows read / n and total dots / n (key
+rows plus centroid dots, dense = 1), mean over 768 records, for three
+(norm ratio ρ, cosine threshold τ) settings (the first is the document's
+synthetic setting):
+
+| (ρ, τ) | rows (ε = 1e-2) | total dots (ε = 1e-2) | rows (ε = 1e-4) | total dots (ε = 1e-4) |
+|---|---|---|---|---|
+| (1.05, 0.7) | 0.944 | 1.159 | 0.983 | 1.198 |
+| (1.1, 0.9) | 0.774 | 1.266 | 0.938 | 1.430 |
+| (1.25, 0.5) | 0.994 | 1.046 | 0.998 | 1.050 |
+
+The best row reduction is (1.1, 0.9) in layer 13 (0.571 of rows at ε = 1e-2),
+but the centroid dots raise the total to 1.462. No (layer, ε, setting) cell has a
+total below 1 (smallest 1.027), so rows saved never repay the bucket dots on this
+slice. Other (ρ, τ) values were not explored.
+
+Scope: one small model, 3 layers × 4 heads, n ≤ 512, prefill captures, one
+slice (a second CPU capture of the same inputs gave the same table to ≤ 0.016,
+the largest difference being one value-radius cell at the loosest budget);
+longer contexts, decode steps and other models untested.

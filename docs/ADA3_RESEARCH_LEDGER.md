@@ -74,7 +74,7 @@ slice already exist, but the raw traces are not stored in this repository, so
 the A3 mechanisms have not been replayed on them. Since then, PR #86 replayed three of them on a regenerated capture of that slice (see "Natural-trace replay (A3-E1, PR #86)" below). Replaying the two most
 promising mechanisms (`reduced_rank`, `norm_order` + `norm_sum`) on a frozen
 natural slice was the natural next evidence step; PR #86 did it (results below).
-Four more were replayed in A3-E2 and five more in A3-E3 (below); the remaining six mechanisms (cone_bucket, cone_tree, pca_rotate, split_dim, temporal_anchor, value_radius) have not been replayed on natural traces.
+Four more were replayed in A3-E2, five more in A3-E3 and five more in A3-E4 (below); the one remaining mechanism, `temporal_anchor`, needs decode-step captures and has not been replayed on natural traces.
 
 ## Natural-trace replay (A3-E1, PR #86)
 
@@ -132,6 +132,30 @@ table above are unchanged; the per-mechanism documents carry the details.
 - Scope limits: one small model, 3 layers x 4 heads, n <= 512, prefill captures; the box mechanisms use contiguous key blocks in sequence order; longer contexts, decode steps and other models untested.
 
 With A3-E1 to A3-E3, twelve of the eighteen mechanisms have been replayed on a natural slice; none shows a net MAC or row saving averaged over this slice. The only cells below dense are the exp-count and token-count of the score-level mechanisms (which still pay all dots) and one layer-level cell of quant_screen (A3-E2).
+
+## Natural-trace replay, part 4 (A3-E4)
+
+Scope: same slice and Q/K trace as A3-E1 to A3-E3 (Qwen3-0.6B revision `c1899de2`,
+16 WikiText-2 validation samples, 768 records, layers 0/13/27, n <= 512, d = 128,
+epsilon in {1e-2, 1e-4}); logical costs only; no wall-clock, hardware,
+usefulness or novelty claim. `value_radius` additionally needs value vectors,
+which the Q/K trace does not contain: V was captured separately (ADAV01, same
+model revision and slice JSONL, a second CPU forward pass) and paired by
+(sample, layer, KV head, position); K and V therefore come from different passes.
+Provenance, hashes and full tables: `evidence/a3-certified-softmax/e4-natural-replay-qwen3-d/`.
+Verdict classes in the table above are unchanged; the per-mechanism documents
+carry the details.
+
+- Soundness: 23808 checked cases over five families, 0 violations. A second CPU capture pair (Q/K and V) also gave 0 violations and aggregate rows within 0.016.
+- `split_dim` (axis-aligned, m = 16/32/64): NEGATIVE on this slice. Rows completed and MACs / dense both 1.000 (0.9999 in one cell).
+- `pca_rotate` (m = 16/32/64, basis fitted on each record's own keys): NEGATIVE on this slice. Rotation lowers rows completed at m = 64 (0.741 at epsilon 1e-2, from about 1.0 unrotated) but per-query MACs / dense are 1.81-1.94 in every cell, dominated by the d^2 query rotation (d/n of dense, 0.25 to 2.0 at these context lengths).
+- `cone_bucket` ((rho, tau) = (1.05, 0.7), (1.1, 0.9), (1.25, 0.5)): NEGATIVE on this slice. Rows read 0.774-0.998 (best: layer 13, (1.1, 0.9), 0.571 at epsilon 1e-2), total dots / dense 1.05-1.43; no cell below 1.027.
+- `cone_tree` (leaf 4, 16): NEGATIVE on this slice. Rows read 0.955-0.999, total dots / dense 1.20 (leaf 16) and 1.68-1.71 (leaf 4).
+- `value_radius` (output budget rho * max ||v||, rho = 0.5, 0.1, 0.01; three modes): NEGATIVE on this slice with one loose-budget exception. 100 % of rows read in every cell except suffix-centered at rho = 0.5 (0.970 of rows, layer 13: 0.917), i.e. only an output-error budget of half the largest value norm allowed any skipping. Output quality for such budgets was not measured.
+- Reproducibility and provenance notes of A3-E1 apply unchanged (non-bit-exact CPU captures, now also for V; E5c trace SHA differs).
+- Scope limits: one small model, 3 layers x 4 heads, n <= 512, prefill captures; PCA bases are fitted on each record's own keys; budgets and (rho, tau, leaf, m) values were a small fixed grid and not tuned; longer contexts, decode steps and other models untested.
+
+With A3-E1 to A3-E4, seventeen of the eighteen mechanisms have been replayed on a natural slice (all except `temporal_anchor`, which needs decode-step captures). None shows a net MAC or row saving averaged over this slice; the below-dense cells that exist are the exp-count and token-count of the score-level mechanisms (which still pay all dots, A3-E3), one layer-level cell of `quant_screen` (A3-E2) and one loose-budget cell of `value_radius` (this part).
 
 ## Maintenance
 

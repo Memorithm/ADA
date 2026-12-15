@@ -69,3 +69,28 @@ tight budgets give none, because Cauchy–Schwarz tail bounds are loose by a
 factor ~√(tail dim). Untested: real Q/K traces (absent), learned rotations
 (PCA) that would concentrate energy in the prefix, hardware.
 Positive byproduct: latent underflow bug in #75 fixed.
+
+## Natural-trace replay (Qwen3-0.6B, A3-E4)
+
+Setup: same frozen slice and trace as the A3-E1/E2/E3 replays (Qwen3-0.6B
+revision `c1899de2`, 16 WikiText-2 validation samples, layers 0/13/27, Q heads
+0/5/10/15, positions 63/127/255/511 → 768 records, 64–512 visible keys,
+`d = 128`, post-QK-norm post-RoPE vectors; ε ∈ {1e-2, 1e-4}). Provenance,
+hashes and the full table: `evidence/a3-certified-softmax/e4-natural-replay-qwen3-d/`.
+Replay: `cargo run --release -p ada-a2-real-v-trace --example a3_natural_replay_d -- QK_TRACE V_TRACE`.
+Certificate soundness held on every checked case of this mechanism (observed
+error ≤ certificate ≤ budget; 0 violations over all 23808 cases of the five
+mechanism families). Logical counts only; no wall-clock, hardware, usefulness or
+novelty claim.
+
+Result (**negative on this slice**). Split points m ∈ {16, 32, 64} on the
+original coordinate axes: rows completed / n = **1.000** (m = 64: 0.9999 at
+ε = 1e-2) and total MACs / dense = **1.000** (m = 64, layer 13, ε = 1e-2: 0.9999;
+every other cell 1.0000), i.e. the tail-norm bound never ruled out a key, so the
+prefix pass is followed by a full completion of every row and the cost equals
+dense.
+
+Scope: one small model, 3 layers × 4 heads, n ≤ 512, prefill captures, one
+slice (a second CPU capture of the same inputs gave the same table to ≤ 0.016,
+the largest difference being one value-radius cell at the loosest budget);
+longer contexts, decode steps and other models untested.

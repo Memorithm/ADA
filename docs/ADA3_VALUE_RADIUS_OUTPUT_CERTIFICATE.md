@@ -59,3 +59,49 @@ radius adds ≤ 0.01 over global radius. It does nothing for the real bottleneck
 with equal key norms the Cauchy–Schwarz tail bound never lets the scan stop
 (1.000). Not tested: real Q/K/V traces (synthetic only), hardware, and
 combination with tighter key bounds (cone/box orders), which is the natural next step.
+
+## Natural-trace replay (Qwen3-0.6B, A3-E4)
+
+Setup: same frozen slice and trace as the A3-E1/E2/E3 replays (Qwen3-0.6B
+revision `c1899de2`, 16 WikiText-2 validation samples, layers 0/13/27, Q heads
+0/5/10/15, positions 63/127/255/511 → 768 records, 64–512 visible keys,
+`d = 128`, post-QK-norm post-RoPE vectors; ε ∈ {1e-2, 1e-4}; value-radius budgets below). Provenance,
+hashes and the full table: `evidence/a3-certified-softmax/e4-natural-replay-qwen3-d/`.
+Replay: `cargo run --release -p ada-a2-real-v-trace --example a3_natural_replay_d -- QK_TRACE V_TRACE`.
+Certificate soundness held on every checked case of this mechanism (observed
+error ≤ certificate ≤ budget; 0 violations over all 23808 cases of the five
+mechanism families). Logical counts only; no wall-clock, hardware, usefulness or
+novelty claim.
+
+**Values.** The Q/K trace contains no value vectors, so the V tensors were
+captured separately with `tools/capture_qwen3_e3b_v.py` (ADAV01, the
+pre-`repeat_kv` V input, 384 records = 16 samples × 3 layers × 8 KV heads,
+`d_v = 128`) on the same slice JSONL and model revision, and paired with the Q/K
+records by (sample, layer, KV head, position). This is a *second forward pass*
+on CPU (bf16): V and K are not from the same pass, and two passes of the same
+inputs do not produce identical bytes (V traces `3ae8aeda…` and `9b64b23d…`).
+Provenance and hashes are in the evidence folder.
+
+Result (**negative on this slice, one loose-budget exception**). The budget is
+the output L2 error `ε_out = ρ · max_i ‖v_i‖` over the visible values
+(a convention of this replay; the operator itself takes an absolute budget),
+with ρ ∈ {0.5, 0.1, 0.01}. Key rows read / n (equal to value rows read / n, so
+also (key+value rows) / 2n):
+
+| mode | ρ = 0.5 | ρ = 0.1 | ρ = 0.01 |
+|---|---|---|---|
+| uncentered | 1.000 | 1.000 | 1.000 |
+| centered | 1.000 | 1.000 | 1.000 |
+| suffix-centered | 0.970 | 1.000 | 1.000 |
+
+Only the suffix-centered mode at ρ = 0.5 read fewer rows (layer 13: 0.917; layers
+0/27: 0.998 / 0.996; median 1.000), i.e. an output error of up to half the
+largest value norm was needed before any row was skipped. This tests the
+certificate's tightness on the slice, not the usefulness of any such budget for
+the model's output quality (not measured). The largest observed output error / certificate ratio was 0.853
+(suffix-centered mode).
+
+Scope: one small model, 3 layers × 4 heads, n ≤ 512, prefill captures, one
+slice (a second CPU capture of the same inputs gave the same table to ≤ 0.016,
+the largest difference being one value-radius cell at the loosest budget);
+longer contexts, decode steps and other models untested.
