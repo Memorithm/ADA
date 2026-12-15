@@ -117,3 +117,37 @@ or [`certified_two_stat_softmax`](ADA3_TWO_STAT_BLOCK_SPARSE_SOFTMAX.md).
 It does not certify floating-point rounding, does not measure wall-clock
 or memory traffic, and does not promote the mechanism to FLAT. Logical
 row savings are not hardware speedups.
+
+## Natural-trace replay (Qwen3-0.6B, A3-E3)
+
+Setup: same frozen slice and trace as the A3-E1/E2 replays (Qwen3-0.6B revision
+`c1899de2`, 16 WikiText-2 validation samples, layers 0/13/27, Q heads
+0/5/10/15, positions 63/127/255/511 → 768 records, 64–512 visible keys,
+`d = 128`, post-QK-norm post-RoPE vectors; ε ∈ {1e-2, 1e-4}). Provenance,
+hashes and the full table: `evidence/a3-certified-softmax/e3-natural-replay-qwen3-c/`.
+Replay: `cargo run --release -p ada-a5-real-qk-trace --example a3_natural_replay_c -- TRACE`.
+Certificate soundness held on every checked case of this mechanism (observed L1 ≤
+certificate ≤ ε; 0 violations over all 29184 cases of the five mechanism families).
+Logical counts only; no wall-clock, hardware, usefulness or novelty claim.
+
+Result (**negative on this slice**). Key rows read at query time / n was
+**1.0000** (mean and median) for both the first-order (single box) and the
+two-half bound, at every block size B ∈ {8, 16, 32}, both ε, every layer: the
+coordinate-box score upper bounds never certified a block skippable. Logical
+product count / dense (key rows read × d plus each box bound counted as 2d
+products; box construction at prefill excluded):
+
+| B | first-order box | two-half box |
+|---|---|---|
+| 8 | 1.250 | 1.500 |
+| 16 | 1.125 | 1.250 |
+| 32 | 1.0625 | 1.125 |
+
+identical at ε = 1e-2 and 1e-4. The two-half bound did not read fewer rows than
+first-order anywhere on this slice; it only added bound evaluations. A likely
+reason is that the box `hi` bound over key coordinates is far above the real
+scores in `d = 128` (not measured separately here).
+
+Scope: one small model, 3 layers × 4 heads, n ≤ 512, prefill captures, one
+slice (a second CPU capture of the same inputs gave the same table to ≤ 0.006);
+longer contexts, decode steps and other models untested.

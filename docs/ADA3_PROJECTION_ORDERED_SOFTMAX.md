@@ -69,3 +69,26 @@ No real Q/K traces were tested. No hardware claim.
    cone-tree pruning (subtrees by one centroid dot) can pay.
 2. Several residual maxima (per-block R_j) instead of one suffix max.
 3. Real Q/K traces (Qwen3 capture) for norm/mean-direction structure.
+
+## Natural-trace replay (Qwen3-0.6B, A3-E3)
+
+Setup: same frozen slice and trace as the A3-E1/E2 replays (Qwen3-0.6B revision
+`c1899de2`, 16 WikiText-2 validation samples, layers 0/13/27, Q heads
+0/5/10/15, positions 63/127/255/511 → 768 records, 64–512 visible keys,
+`d = 128`, post-QK-norm post-RoPE vectors; ε ∈ {1e-2, 1e-4}). Provenance,
+hashes and the full table: `evidence/a3-certified-softmax/e3-natural-replay-qwen3-c/`.
+Replay: `cargo run --release -p ada-a5-real-qk-trace --example a3_natural_replay_c -- TRACE`.
+Certificate soundness held on every checked case of this mechanism (observed L1 ≤
+certificate ≤ ε; 0 violations over all 29184 cases of the five mechanism families).
+Logical counts only; no wall-clock, hardware, usefulness or novelty claim.
+
+Result (**negative on this slice**): **100 % of key rows** read on every record at
+both ε in every layer; MACs / dense = **1.0073** (mean; median 1.0078), i.e. the
+single extra direction dot (`d` MACs, `1/n`). The two-term
+mean-direction + residual bound did not certify any tail as negligible; the cause
+was not analysed beyond this count (A3-E1 measured the plain Cauchy–Schwarz
+bound at a median 35–678 logits above the true maximum).
+
+Scope: one small model, 3 layers × 4 heads, n ≤ 512, prefill captures, one
+slice (a second CPU capture of the same inputs gave the same table to ≤ 0.006);
+longer contexts, decode steps and other models untested.

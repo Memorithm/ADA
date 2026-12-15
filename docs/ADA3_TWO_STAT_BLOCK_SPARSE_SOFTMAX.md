@@ -110,3 +110,46 @@ or [`certified_block_sparse_softmax`](ADA3_CERTIFIED_BLOCK_SPARSE_SOFTMAX.md),
 does not certify floating-point rounding of the skipped operator, does not
 measure wall-clock or memory traffic, and does not promote the mechanism
 to FLAT.
+
+## Natural-trace replay (Qwen3-0.6B, A3-E3)
+
+Setup: same frozen slice and trace as the A3-E1/E2 replays (Qwen3-0.6B revision
+`c1899de2`, 16 WikiText-2 validation samples, layers 0/13/27, Q heads
+0/5/10/15, positions 63/127/255/511 → 768 records, 64–512 visible keys,
+`d = 128`, post-QK-norm post-RoPE vectors; ε ∈ {1e-2, 1e-4}). Provenance,
+hashes and the full table: `evidence/a3-certified-softmax/e3-natural-replay-qwen3-c/`.
+Replay: `cargo run --release -p ada-a5-real-qk-trace --example a3_natural_replay_c -- TRACE`.
+Certificate soundness held on every checked case of this mechanism (observed L1 ≤
+certificate ≤ ε; 0 violations over all 29184 cases of the five mechanism families).
+Logical counts only; no wall-clock, hardware, usefulness or novelty claim.
+
+Result (**mixed on this slice, no dot-product saving**). This operator works on
+scores, so all `n` scores (`n·d` MACs) are formed before any block statistic
+exists: dot MACs / dense is **1.000 by construction**. What it can save is the
+second-pass `exp`/accumulation work. Mean tokens still exponentiated / n, and
+`exp` evaluations / n (bound `exp`s plus kept tokens; dense softmax = 1), over
+all 768 records:
+
+| block size | ε | tokens kept / n | exp evaluations / n | layer 27 (ε = 1e-2): kept / exp |
+|---|---|---|---|---|
+| 8 | 1e-2 | 0.684 | 1.059 | 0.436 / 0.811 |
+| 8 | 1e-4 | 0.959 | 1.334 | — |
+| 16 | 1e-2 | 0.785 | 0.973 | 0.592 / 0.779 |
+| 16 | 1e-4 | 0.979 | 1.167 | — |
+| 32 | 1e-2 | 0.875 | 0.969 | 0.772 / 0.866 |
+| 32 | 1e-4 | 0.988 | 1.082 | — |
+
+Skipping is concentrated in layer 27 (and partly layer 0) and at ε = 1e-2; at
+ε = 1e-4 almost every block is kept, and in layer 13 the bound `exp`s make the
+`exp` count ≥ 1. Whether skipped tokens also avoid value-side work is not
+modelled here, and the per-block statistics need one pass over all scores.
+This is a descriptive result on one slice, not a net saving of the attention
+cost.
+
+Scope: one small model, 3 layers × 4 heads, n ≤ 512, prefill captures, one
+slice (a second CPU capture of the same inputs gave the same table to ≤ 0.006);
+longer contexts, decode steps and other models untested.
+Compared with first-order block-sparse (A3-E3, same table in
+`ADA3_CERTIFIED_BLOCK_SPARSE_SOFTMAX.md`), the two-statistic bound keeps fewer tokens
+at every block size and ε = 1e-2 (e.g. 0.684 vs 0.735 at B = 8), but its extra
+per-block `exp`s raise the `exp` count above first-order and, at B = 8, above 1.
