@@ -14,6 +14,8 @@
 | ADA-A10 | Reproducible numerical oracle/certification | E0-SCHEMA-VALIDATOR (`ada-a10-evidence-schema`) |
 | ADA-A11 | Semantic discovery / qualification reference pipeline | REFERENCE-PIPELINE-IMPLEMENTED / RESEARCH-ONLY / NOT-ADOPTED / NO-NOVELTY-CLAIM |
 
+For a per-mechanism index of the ADA-A3 research line (verdict class and outcome of every mechanism, negative results included), see `docs/ADA3_RESEARCH_LEDGER.md`. It is an administrative index, not evidence.
+
 ## Status semantics
 
 - `REFERENCE-PIPELINE-IMPLEMENTED / RESEARCH-ONLY / NOT-ADOPTED / NO-NOVELTY-CLAIM` (ADA-A11) means the reference research pipeline for semantic identity, deterministic reference execution, versioned evidence, bounded generation, workload-bound CEGIS qualification, fail-closed FLAT graduation artifacts, and bit-exact replay is implemented on the audited main history. This is infrastructure/administration status only. It does not claim that any A11 semantic is useful, novel, production-qualified, FLAT-adopted, or faster. See `docs/A11_REGISTRY_RECONCILIATION.md` and the machine-readable handoff schema `docs/ada-a11-flat-graduation-record.schema.json` (Rust codec in `ada-a10-evidence-schema`).

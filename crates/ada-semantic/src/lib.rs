@@ -724,7 +724,13 @@ impl SemanticProgram {
     /// Returns an error for malformed, duplicate, unknown, or incomplete
     /// fields, unsupported versions, and invalid semantic components.
     pub fn from_canonical_text(text: &str) -> Result<Self, SemanticIrError> {
-        codec::decode(text)
+        let program = codec::decode(text)?;
+        if program.to_canonical_text() != text {
+            return Err(SemanticIrError::MalformedCanonicalText(
+                "text is not in canonical form".into(),
+            ));
+        }
+        Ok(program)
     }
 
     /// Stable dual-lane fingerprint of the canonical semantic program.

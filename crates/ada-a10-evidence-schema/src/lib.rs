@@ -57,6 +57,17 @@ fn is_lower_hex(text: &str) -> bool {
             .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
+/// Days in the given month of the given year, honouring the Gregorian leap-year rule.
+/// Callers only pass months in 1..=12.
+fn days_in_month(year: u32, month: u32) -> u32 {
+    match month {
+        2 if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    }
+}
+
 fn valid_timestamp(timestamp: &str) -> bool {
     let bytes = timestamp.as_bytes();
     if timestamp.len() != 16 || bytes[8] != b'T' || bytes[15] != b'Z' {
@@ -79,7 +90,8 @@ fn valid_timestamp(timestamp: &str) -> bool {
     let second = digits(13..15);
 
     matches!(month, 1..=12)
-        && matches!(day, 1..=31)
+        && day >= 1
+        && day <= days_in_month(year, month)
         && hour <= 23
         && minute <= 59
         && second <= 59
@@ -119,9 +131,12 @@ impl EvidenceRecord {
         if self.sha256_evidence.len() != 64 || !is_lower_hex(&self.sha256_evidence) {
             return Err("sha256_evidence must be exactly 64 lowercase hex characters");
         }
-        for (name, value) in &self.metrics {
+        for (index, (name, value)) in self.metrics.iter().enumerate() {
             if name.trim() != name || name.is_empty() {
                 return Err("metric names must be non-empty without surrounding whitespace");
+            }
+            if self.metrics[..index].iter().any(|(seen, _)| seen == name) {
+                return Err("metric names must be unique");
             }
             if !value.is_finite() {
                 return Err("metric values must be finite");
@@ -189,5 +204,53 @@ mod tests {
         let mut record = golden();
         record.host_fingerprint = " padded ".into();
         assert!(record.validate().is_err());
+    }
+
+    #[test]
+    fn timestamp_rejects_days_that_do_not_exist_in_the_month() {
+        for bad in [
+            "20260231T000000Z",
+            "20260230T000000Z",
+            "20260229T000000Z", // 2026 is not a leap year
+            "20260431T000000Z",
+            "20260631T000000Z",
+            "20260931T000000Z",
+            "20261131T000000Z",
+            "21000229T000000Z", // 2100 is divisible by 100 but not by 400
+            "20260800T000000Z",
+        ] {
+            let mut record = golden();
+            record.timestamp_utc = bad.into();
+            assert!(record.validate().is_err(), "{bad} must be rejected");
+        }
+    }
+
+    #[test]
+    fn timestamp_accepts_real_calendar_boundaries() {
+        for good in [
+            "20240229T235959Z", // leap year
+            "20260228T000000Z",
+            "20260430T120000Z",
+            "20261231T235959Z",
+            "20200101T000000Z",
+            "21001231T000000Z",
+            "20260824T224152Z",
+        ] {
+            let mut record = golden();
+            record.timestamp_utc = good.into();
+            assert_eq!(record.validate(), Ok(()), "{good} must be accepted");
+        }
+    }
+
+    #[test]
+    fn duplicate_metric_names_are_rejected_by_record_validation() {
+        let mut record = golden();
+        record.metrics.push(("speedup_ppm_min".into(), 9.9));
+        assert_eq!(record.validate(), Err("metric names must be unique"));
+
+        // Distinct names, including a case variant, remain accepted.
+        let mut record = golden();
+        record.metrics.push(("Speedup_ppm_min".into(), 9.9));
+        assert_eq!(record.validate(), Ok(()));
     }
 }

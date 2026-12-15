@@ -1,12 +1,30 @@
 name: ci
 
 on:
+  # Push CI only for the default branch. Feature branches are covered by the
+  # pull_request event; running both for every PR branch doubled the runner load
+  # (and the Miri queue) without adding coverage.
   push:
+    branches: [main]
   pull_request:
+  workflow_dispatch:
+  schedule:
+    # Weekly full-workspace Miri/UB sweep even if main is quiet (new nightly, new std).
+    - cron: "43 4 * * 1"
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # pull_request: one group per PR ref, so a newer push cancels the stale run.
+  # push to main (and schedule / workflow_dispatch): the commit SHA is part of the
+  # group, so every main commit gets its own group. Without it all main pushes share
+  # one group, and GitHub keeps only one pending run per group: a push that arrives
+  # while a run is in progress and another is pending cancels the pending one, even
+  # with cancel-in-progress false (observed on runs 49456489959, 49455396211,
+  # 49441924592, which have no jobs at all).
+  group: >-
+    ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}${{ github.event_name != 'pull_request' && format('-{0}', github.sha) || '' }}
+  # Supersede stale PR runs only. Never cancel a main/schedule run (a full Miri run
+  # is long and its result is the record for that commit).
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -56,11 +74,38 @@ jobs:
       - name: documentation
         run: cargo doc --workspace --no-deps --locked
 
-  miri:
-    name: miri
+  miri-plan:
+    name: miri plan
     runs-on: ubuntu-latest
-    # Full workspace Miri can exceed two hours on hosted runners; keep every test.
-    timeout-minutes: 240
+    timeout-minutes: 10
+    outputs:
+      mode: ${{ steps.plan.outputs.mode }}
+      matrix: ${{ steps.plan.outputs.matrix }}
+      has_work: ${{ steps.plan.outputs.has_work }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@fa04a1451ff1842e2626ccb99004d0195b455a88
+        with:
+          toolchain: stable
+      - name: plan miri scope and shards
+        id: plan
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 .github/scripts/miri-plan.py
+
+  miri-shard:
+    name: miri (${{ matrix.name }})
+    needs: miri-plan
+    if: needs.miri-plan.outputs.has_work == 'true'
+    runs-on: ubuntu-latest
+    # Each shard is a fraction of the old single 240-minute job.
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.miri-plan.outputs.matrix) }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - uses: dtolnay/rust-toolchain@fa04a1451ff1842e2626ccb99004d0195b455a88
@@ -69,8 +114,31 @@ jobs:
           components: miri
       - name: setup miri
         run: cargo miri setup
-      - name: miri workspace tests
-        run: cargo miri test --workspace
+      - name: miri tests
+        run: cargo miri test --locked ${{ matrix.packages }}
+
+  # Stable aggregate check named "miri": green when every shard passed, or when the plan
+  # found nothing to run (docs-only change). Fails if the plan or any shard failed.
+  miri:
+    name: miri
+    needs: [miri-plan, miri-shard]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: aggregate miri result
+        env:
+          PLAN: ${{ needs.miri-plan.result }}
+          SHARDS: ${{ needs.miri-shard.result }}
+          MODE: ${{ needs.miri-plan.outputs.mode }}
+        run: |
+          echo "plan=${PLAN} shards=${SHARDS} mode=${MODE}"
+          [ "${PLAN}" = "success" ] || { echo "miri plan failed" >&2; exit 1; }
+          case "${SHARDS}" in
+            success) ;;
+            skipped) [ "${MODE}" = "none" ] || { echo "shards skipped but mode=${MODE}" >&2; exit 1; } ;;
+            *) echo "miri shards: ${SHARDS}" >&2; exit 1 ;;
+          esac
 
   fuzz-smoke:
     name: fuzz-smoke

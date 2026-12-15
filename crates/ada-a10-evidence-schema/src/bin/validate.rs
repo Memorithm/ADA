@@ -83,6 +83,12 @@ fn parse_sidecar(raw: &str) -> Result<EvidenceRecord, String> {
             let parsed: f64 = value
                 .parse()
                 .map_err(|_| format!("line {}: metric value is not an f64", line_number + 1))?;
+            if metrics.iter().any(|(name, _)| name == metric_name) {
+                return Err(format!(
+                    "line {}: duplicate metric {metric_name}",
+                    line_number + 1
+                ));
+            }
             metrics.push((metric_name.to_owned(), parsed));
         } else if fields.insert(key, value.to_owned()).is_some() {
             return Err(format!("line {}: duplicate key {key}", line_number + 1));
@@ -170,6 +176,25 @@ mod tests {
                 .err()
                 .is_some_and(|m| m.contains("duplicate"))
         );
+
+        // Duplicate metric name rejected, even with a different value.
+        let duplicated_metric = format!(
+            "{}
+metric.speedup_ppm_min=9.9",
+            golden()
+        );
+        assert!(
+            parse_sidecar(&duplicated_metric)
+                .err()
+                .is_some_and(|m| m.contains("duplicate metric"))
+        );
+        // Distinct metric names remain accepted.
+        let distinct = format!(
+            "{}
+metric.other=2.0",
+            golden()
+        );
+        assert_eq!(parse_sidecar(&distinct).unwrap().metrics.len(), 2);
 
         // Missing required key rejected.
         let missing: String = golden()

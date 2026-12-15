@@ -338,11 +338,17 @@ impl TaskQualityContract {
         text
     }
 
-    /// Decode a canonical contract.
+    /// Strictly decode a canonical contract.
+    ///
+    /// The input must be exactly the text produced by
+    /// `[Self::to_canonical_text]`; any other spelling of the same contract is
+    /// rejected.
     ///
     /// # Errors
     ///
-    /// Returns an error for malformed or unsupported text.
+    /// Returns an error for malformed or unsupported text, including a
+    /// non-canonical spelling (for example reordered fields, leading zeros, or
+    /// a leading `+`).
     pub fn from_canonical_text(text: &str) -> Result<Self, TaskQualityError> {
         if text.contains('\r') {
             return Err(TaskQualityError::MalformedCanonical(
@@ -418,7 +424,13 @@ impl TaskQualityContract {
                 "unexpected extra fields".into(),
             ));
         }
-        Self::new(slots)
+        let contract = Self::new(slots)?;
+        if contract.to_canonical_text() != text {
+            return Err(TaskQualityError::MalformedCanonical(
+                "text is not in canonical form".into(),
+            ));
+        }
+        Ok(contract)
     }
 }
 
@@ -1570,5 +1582,40 @@ mod tests {
             .unwrap();
         assert_eq!(bad.quality()[0].value(), Some(0.0));
         assert_eq!(bad.correctness(), CorrectnessStatus::Falsified);
+    }
+
+    #[test]
+    fn task_quality_contract_codec_rejects_non_canonical_spellings() {
+        let contract = TaskQualityContract::new(vec![
+            TaskQualitySlot::new("exact_retrieval", ObjectiveDirection::Maximize).unwrap(),
+            TaskQualitySlot::new("support_jaccard", ObjectiveDirection::Maximize).unwrap(),
+        ])
+        .unwrap();
+        let text = contract.to_canonical_text();
+        assert_eq!(
+            TaskQualityContract::from_canonical_text(&text).unwrap(),
+            contract
+        );
+
+        let mut lines: Vec<&str> = text.lines().collect();
+        lines.swap(1, 2);
+        let reordered = lines.join("\n") + "\n";
+        let variants = [
+            reordered,
+            text.replacen("\nversion=1\n", "\nversion=01\n", 1),
+            text.replacen("\nversion=1\n", "\nversion=+1\n", 1),
+            text.replacen("\nslot_count=2\n", "\nslot_count=02\n", 1),
+            text.replacen("\nslot_count=2\n", "\nslot_count=+2\n", 1),
+        ];
+        for variant in variants {
+            assert_ne!(variant, text);
+            assert_eq!(
+                TaskQualityContract::from_canonical_text(&variant),
+                Err(TaskQualityError::MalformedCanonical(
+                    "text is not in canonical form".into()
+                )),
+                "{variant}"
+            );
+        }
     }
 }

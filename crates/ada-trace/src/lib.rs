@@ -615,4 +615,277 @@ mod tests {
         );
         assert!(TraceRecord::from_canonical_text(&uppercase).is_err());
     }
+
+    fn plain_binding() -> TraceBinding {
+        TraceBinding {
+            semantic: TraceFingerprint::new(1, 2, 3),
+            workload: TraceFingerprint::new(4, 5, 6),
+            implementation: TraceFingerprint::new(7, 8, 9),
+        }
+    }
+
+    fn event(sequence: u64, label: &str, kind: TraceEventKind) -> TraceEvent {
+        TraceEvent {
+            sequence,
+            label: label.into(),
+            kind,
+        }
+    }
+
+    fn sample_text() -> String {
+        TraceRecord::new(
+            plain_binding(),
+            vec![
+                event(0, "score", TraceEventKind::StageStart),
+                event(1, "qk", TraceEventKind::Counter(6)),
+                event(2, "err", TraceEventKind::Scalar(-0.0)),
+                event(3, "sel", TraceEventKind::SelectionCount(u64::MAX)),
+                event(4, "score", TraceEventKind::StageEnd),
+            ],
+        )
+        .unwrap()
+        .to_canonical_text()
+    }
+
+    #[test]
+    fn every_event_kind_round_trips_including_extremes() {
+        let text = sample_text();
+        let decoded = TraceRecord::from_canonical_text(&text).unwrap();
+        assert_eq!(decoded.to_canonical_text(), text);
+        assert_eq!(decoded.events().len(), 5);
+        assert_eq!(
+            decoded.events()[3].kind,
+            TraceEventKind::SelectionCount(u64::MAX)
+        );
+        // -0.0 keeps its sign bit through the exact bit-pattern encoding.
+        match decoded.events()[2].kind {
+            TraceEventKind::Scalar(value) => assert_eq!(value.to_bits(), (-0.0_f64).to_bits()),
+            ref other => panic!("expected scalar, got {other:?}"),
+        }
+        assert_eq!(decoded.binding(), plain_binding());
+        let fp = decoded.binding().semantic;
+        assert_eq!((fp.primary(), fp.secondary(), fp.length()), (1, 2, 3));
+    }
+
+    #[test]
+    fn empty_trace_round_trips() {
+        let trace = TraceRecord::new(plain_binding(), Vec::new()).unwrap();
+        let text = trace.to_canonical_text();
+        assert_eq!(TraceRecord::from_canonical_text(&text).unwrap(), trace);
+    }
+
+    #[test]
+    fn label_rules_are_enforced_on_construction() {
+        let ok = "a".repeat(MAX_TRACE_LABEL_BYTES);
+        assert!(
+            TraceRecord::new(
+                plain_binding(),
+                vec![event(0, &ok, TraceEventKind::StageStart)]
+            )
+            .is_ok()
+        );
+        for bad in [
+            String::new(),
+            "a".repeat(MAX_TRACE_LABEL_BYTES + 1),
+            "has space".into(),
+            "tab\there".into(),
+            "line\nbreak".into(),
+            "nul\0".into(),
+        ] {
+            assert_eq!(
+                TraceRecord::new(
+                    plain_binding(),
+                    vec![event(0, &bad, TraceEventKind::StageStart)]
+                ),
+                Err(TraceError::InvalidField("event.label")),
+                "{bad:?}"
+            );
+        }
+        // Non-ASCII labels are allowed and survive hex encoding.
+        let unicode = TraceRecord::new(
+            plain_binding(),
+            vec![event(0, "étape-é", TraceEventKind::StageEnd)],
+        )
+        .unwrap();
+        assert_eq!(
+            TraceRecord::from_canonical_text(&unicode.to_canonical_text()).unwrap(),
+            unicode
+        );
+    }
+
+    #[test]
+    fn sequence_must_be_contiguous_and_zero_based() {
+        for events in [
+            vec![event(1, "a", TraceEventKind::StageStart)],
+            vec![
+                event(0, "a", TraceEventKind::StageStart),
+                event(2, "b", TraceEventKind::StageEnd),
+            ],
+            vec![
+                event(0, "a", TraceEventKind::StageStart),
+                event(0, "b", TraceEventKind::StageEnd),
+            ],
+            vec![
+                event(1, "a", TraceEventKind::StageStart),
+                event(0, "b", TraceEventKind::StageEnd),
+            ],
+        ] {
+            assert_eq!(
+                TraceRecord::new(plain_binding(), events),
+                Err(TraceError::InvalidSequence)
+            );
+        }
+    }
+
+    #[test]
+    fn non_finite_scalars_are_rejected_on_construction_and_decode() {
+        for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            assert_eq!(
+                TraceRecord::new(
+                    plain_binding(),
+                    vec![event(0, "x", TraceEventKind::Scalar(bad))]
+                ),
+                Err(TraceError::NonFiniteScalar)
+            );
+            let text = sample_text().replace(
+                "event_2_value=8000000000000000",
+                &format!("event_2_value={:016x}", bad.to_bits()),
+            );
+            assert_eq!(
+                TraceRecord::from_canonical_text(&text),
+                Err(TraceError::NonFiniteScalar),
+                "{bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn decoder_rejects_structural_damage() {
+        let text = sample_text();
+        assert!(TraceRecord::from_canonical_text(&text).is_ok());
+
+        // Missing final newline, CR anywhere, wrong header.
+        assert!(TraceRecord::from_canonical_text(text.trim_end_matches('\n')).is_err());
+        assert!(TraceRecord::from_canonical_text(&text.replace('\n', "\r\n")).is_err());
+        assert!(
+            TraceRecord::from_canonical_text(&text.replacen("ADA-TRACE-V2", "ADA-TRACE-V1", 1))
+                .is_err()
+        );
+        assert!(TraceRecord::from_canonical_text("").is_err());
+
+        // Truncation at every line boundary fails.
+        let lines: Vec<&str> = text.lines().collect();
+        for keep in 0..lines.len() {
+            let truncated: String = lines[..keep].iter().fold(String::new(), |mut acc, l| {
+                acc.push_str(l);
+                acc.push('\n');
+                acc
+            });
+            assert!(
+                TraceRecord::from_canonical_text(&truncated).is_err(),
+                "kept {keep}"
+            );
+        }
+
+        // Unsupported version is reported distinctly.
+        assert_eq!(
+            TraceRecord::from_canonical_text(&text.replacen("version=2", "version=3", 1)),
+            Err(TraceError::UnsupportedVersion(3))
+        );
+
+        // Swapped field order, unknown kind, missing '=', duplicated separator.
+        let swapped = text.replacen(
+            "event_0_label=73636f7265\nevent_0_kind=stage-start",
+            "event_0_kind=stage-start\nevent_0_label=73636f7265",
+            1,
+        );
+        assert_ne!(swapped, text);
+        assert!(TraceRecord::from_canonical_text(&swapped).is_err());
+        assert!(
+            TraceRecord::from_canonical_text(&text.replacen("stage-start", "stage-begin", 1))
+                .is_err()
+        );
+        assert!(
+            TraceRecord::from_canonical_text(&text.replacen("version=2", "version2", 1)).is_err()
+        );
+        assert!(
+            TraceRecord::from_canonical_text(&text.replacen("version=2", "version=2=2", 1))
+                .is_err()
+        );
+        assert!(
+            TraceRecord::from_canonical_text(&text.replacen("version=2", "version=", 1)).is_err()
+        );
+    }
+
+    #[test]
+    fn decoder_rejects_non_canonical_numbers_and_hex() {
+        let text = sample_text();
+        for (from, to) in [
+            ("version=2", "version=02"),
+            ("version=2", "version=+2"),
+            ("event_count=5", "event_count=05"),
+            ("event_count=5", "event_count=6"),
+            ("event_count=5", "event_count=4"),
+            ("event_1_value=6", "event_1_value=06"),
+            ("event_1_value=6", "event_1_value=+6"),
+            (
+                "event_3_value=18446744073709551615",
+                "event_3_value=18446744073709551616",
+            ),
+            ("semantic_primary=0000000000000001", "semantic_primary=1"),
+            (
+                "semantic_primary=0000000000000001",
+                "semantic_primary=000000000000000g",
+            ),
+            (
+                "event_2_value=8000000000000000",
+                "event_2_value=800000000000000",
+            ),
+            ("event_0_label=73636f7265", "event_0_label=73636F7265"),
+            ("event_0_label=73636f7265", "event_0_label=73636f726"),
+            ("event_0_label=73636f7265", "event_0_label=73636f72zz"),
+            ("event_0_label=73636f7265", "event_0_label=ff"),
+            ("event_0_label=73636f7265", "event_0_label=73636f7265\n"),
+        ] {
+            let mutated = text.replacen(from, to, 1);
+            assert_ne!(mutated, text, "mutation {from} -> {to} did not apply");
+            assert!(
+                TraceRecord::from_canonical_text(&mutated).is_err(),
+                "{from} -> {to:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn decoder_rejects_labels_that_construction_would_reject() {
+        let text = sample_text();
+        // "a b" (space) and empty label encoded as hex.
+        for encoded in ["612062", ""] {
+            let mutated = text.replacen(
+                "event_0_label=73636f7265",
+                &format!("event_0_label={encoded}"),
+                1,
+            );
+            assert!(
+                TraceRecord::from_canonical_text(&mutated).is_err(),
+                "{encoded:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn error_messages_are_stable() {
+        assert_eq!(
+            TraceError::NonFiniteScalar.to_string(),
+            "trace scalar must be finite"
+        );
+        assert_eq!(
+            TraceError::UnsupportedVersion(9).to_string(),
+            "unsupported trace version 9"
+        );
+        assert_eq!(
+            TraceError::InvalidSequence.to_string(),
+            "trace event sequence is not contiguous"
+        );
+    }
 }

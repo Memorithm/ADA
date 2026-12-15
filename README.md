@@ -45,7 +45,9 @@ The first bench is intentionally CPU/reference-only. GPU kernels and FLAT integr
   placement, and paging metadata outside semantic identity.
 - `docs/ADA_SPEC.md` — architecture and research invariants.
 - `docs/RESEARCH_PROTOCOL.md` — evidence and promotion rules.
-- `docs/ALGORITHM_REGISTRY.md` — ADA-A1…A10 mission registry.
+- `docs/ALGORITHM_REGISTRY.md` — ADA-A1…A11 mission registry.
+- `docs/ADA3_RESEARCH_LEDGER.md` — index of every ADA-A3 certified-softmax
+  research mechanism with its verdict (negative results included).
 - `docs/RESEARCH_CAPABILITY_MATRIX.md` — conservative boundary of executable
   research capabilities.
 

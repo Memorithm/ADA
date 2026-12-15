@@ -117,7 +117,7 @@ impl SemanticEvidenceRecord {
         );
         let metrics = parse_metrics(&fields, metrics_count)?;
 
-        Self::new(SemanticEvidenceSpec {
+        let record = Self::new(SemanticEvidenceSpec {
             semantic,
             workload,
             kind: parse_evidence_kind(field("evidence_kind")?)?,
@@ -135,7 +135,16 @@ impl SemanticEvidenceRecord {
             metric_identity: hex_decode("metric_identity", field("metric_identity")?)?,
             sha256_evidence: field("sha256_evidence")?.to_string(),
             metrics,
-        })
+        })?;
+        // Strict canonical decoding: a text that decodes but is not exactly the
+        // canonical encoding of the record it denotes (reordered fields,
+        // leading zeros, a leading '+', ...) is rejected.
+        if record.to_canonical_text() != text {
+            return Err(SemanticEvidenceError::MalformedCanonicalText(
+                "text is not in canonical form".into(),
+            ));
+        }
+        Ok(record)
     }
 }
 
