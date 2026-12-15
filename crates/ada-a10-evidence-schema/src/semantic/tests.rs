@@ -230,3 +230,41 @@ fn diagnostic_reference_keeps_evidence_out_of_semantic_identity() {
     assert!(reference.revision_binding().contains("git:"));
     assert!(reference.revision_binding().contains(";sha256:"));
 }
+
+#[test]
+fn strict_canonical_decoder_rejects_non_canonical_spellings() {
+    let record = golden_tdi();
+    let text = record.to_canonical_text();
+    assert_eq!(
+        SemanticEvidenceRecord::from_canonical_text(&text).unwrap(),
+        record
+    );
+
+    let mut lines: Vec<&str> = text.lines().collect();
+    lines.swap(1, 2);
+    let reordered: String = lines.iter().fold(String::new(), |mut acc, l| {
+        acc.push_str(l);
+        acc.push('\n');
+        acc
+    });
+    assert_ne!(reordered, text);
+
+    let variants = [
+        reordered,
+        text.replacen("version=1\n", "version=01\n", 1),
+        text.replacen("version=1\n", "version=+1\n", 1),
+        text.replacen("semantic_revision=1\n", "semantic_revision=001\n", 1),
+        text.replacen("observation_horizon=3\n", "observation_horizon=03\n", 1),
+        text.replacen("metrics_count=2\n", "metrics_count=02\n", 1),
+    ];
+    for variant in variants {
+        assert_ne!(variant, text);
+        assert!(
+            matches!(
+                SemanticEvidenceRecord::from_canonical_text(&variant),
+                Err(SemanticEvidenceError::MalformedCanonicalText(_))
+            ),
+            "accepted non-canonical text: {variant:?}"
+        );
+    }
+}
