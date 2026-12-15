@@ -585,7 +585,11 @@ impl CounterexampleArtifact {
         text
     }
 
-    /// Decode and validate a canonical counterexample artifact.
+    /// Strictly decode and validate a canonical counterexample artifact.
+    ///
+    /// The input must be exactly the text produced by
+    /// `[Self::to_canonical_text]`; any other spelling of the same artifact is
+    /// rejected.
     ///
     /// The typed fixture input is intentionally not reconstructed here. The
     /// decoded canonical fixture fields are the handoff to a caller-owned,
@@ -611,7 +615,7 @@ impl CounterexampleArtifact {
         let source = parse_source(field(&fields, "source")?)?;
         let reason = hex_decode(field(&fields, "reason")?)?;
         validate_reason(&reason)?;
-        Ok(Self {
+        let artifact = Self {
             candidate_ordinal,
             candidate_fingerprint,
             candidate_canonical_text,
@@ -620,7 +624,13 @@ impl CounterexampleArtifact {
             fixture_canonical_text,
             source,
             reason,
-        })
+        };
+        if artifact.to_canonical_text() != text {
+            return Err(CegisError::InvalidArtifact(
+                "text is not in canonical form".into(),
+            ));
+        }
+        Ok(artifact)
     }
 }
 
@@ -2048,5 +2058,43 @@ mod tests {
         // without removing payload keys — field-set size check must fail closed.
         text = text.replace("rejection_count=2", "rejection_count=1");
         assert!(CegisRunArchive::from_canonical_text(&text).is_err());
+    }
+
+    #[test]
+    fn counterexample_artifact_rejects_non_canonical_spellings() {
+        let runner = CegisEngine::new(
+            toy_search(vec![0]),
+            ToyOracle,
+            ToyGenerator,
+            CegisConfig::default(),
+            vec![fixture("seed", 0)],
+        )
+        .unwrap();
+        let result = runner.run_to_end().unwrap();
+        let artifact = result.counterexamples()[0].artifact();
+        let text = artifact.to_canonical_text();
+        assert_eq!(
+            CounterexampleArtifact::from_canonical_text(&text).unwrap(),
+            artifact
+        );
+
+        let mut lines: Vec<&str> = text.lines().collect();
+        lines.swap(1, 2);
+        let reordered = lines.join("\n") + "\n";
+        let variants = [
+            reordered,
+            text.replacen("\ncandidate_ordinal=0\n", "\ncandidate_ordinal=00\n", 1),
+            text.replacen("\ncandidate_ordinal=0\n", "\ncandidate_ordinal=+0\n", 1),
+        ];
+        for variant in variants {
+            assert_ne!(variant, text);
+            assert_eq!(
+                CounterexampleArtifact::from_canonical_text(&variant),
+                Err(CegisError::InvalidArtifact(
+                    "text is not in canonical form".into()
+                )),
+                "{variant}"
+            );
+        }
     }
 }
