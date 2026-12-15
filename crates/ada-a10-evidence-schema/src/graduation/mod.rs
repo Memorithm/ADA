@@ -496,14 +496,24 @@ impl SemanticQualificationRecord {
         json::encode_record(self)
     }
 
-    /// Decode and validate canonical JSON for this fixed schema.
+    /// Strictly decode and validate canonical JSON for this fixed schema.
+    ///
+    /// The input must be exactly the text produced by
+    /// `[Self::to_canonical_json]`; any other spelling of the same record, including
+    /// extra whitespace, is rejected.
     ///
     /// # Errors
     ///
     /// Rejects malformed JSON, unknown properties, missing fields, type
     /// mismatches, and all constructor-level schema violations.
     pub fn from_canonical_json(text: &str) -> Result<Self, SemanticQualificationError> {
-        json::decode_record(text)
+        let record = json::decode_record(text)?;
+        if record.to_canonical_json() != text {
+            return Err(SemanticQualificationError::MalformedJson(
+                "text is not in canonical form".into(),
+            ));
+        }
+        Ok(record)
     }
 }
 
