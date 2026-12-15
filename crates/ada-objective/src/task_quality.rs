@@ -390,6 +390,14 @@ impl TaskQualityContract {
             .ok_or_else(|| TaskQualityError::MalformedCanonical("missing slot_count".into()))?
             .parse::<usize>()
             .map_err(|_| TaskQualityError::MalformedCanonical("bad slot_count".into()))?;
+        let declared = u64::try_from(slot_count).unwrap_or(u64::MAX);
+        if declared > MAX_TASK_QUALITY_SLOTS {
+            return Err(TaskQualityError::Objective(ObjectiveError::ExceedsLimit {
+                field: "slot_count",
+                value: declared,
+                maximum: MAX_TASK_QUALITY_SLOTS,
+            }));
+        }
         let mut slots = Vec::with_capacity(slot_count);
         for index in 0..slot_count {
             let name = hex_decode(
@@ -1617,5 +1625,36 @@ mod tests {
                 "{variant}"
             );
         }
+    }
+
+    #[test]
+    fn decoder_bounds_declared_slot_count_before_allocating() {
+        let header =
+            format!("{TASK_QUALITY_CONTRACT_HEADER}\nversion={TASK_QUALITY_CONTRACT_VERSION}");
+        // These used to panic with a capacity overflow or abort on allocation.
+        for count in [
+            "18446744073709551615",
+            "1099511627776",
+            "4294967296",
+            &(MAX_TASK_QUALITY_SLOTS + 1).to_string(),
+        ] {
+            let text = format!("{header}\nslot_count={count}\n");
+            assert!(
+                matches!(
+                    TaskQualityContract::from_canonical_text(&text),
+                    Err(TaskQualityError::Objective(ObjectiveError::ExceedsLimit {
+                        field: "slot_count",
+                        ..
+                    }))
+                ),
+                "slot_count={count}"
+            );
+        }
+        // At the limit the decoder proceeds and fails on the missing slot fields.
+        let text = format!("{header}\nslot_count={MAX_TASK_QUALITY_SLOTS}\n");
+        assert!(matches!(
+            TaskQualityContract::from_canonical_text(&text),
+            Err(TaskQualityError::MalformedCanonical(_))
+        ));
     }
 }
