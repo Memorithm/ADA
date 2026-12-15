@@ -61,20 +61,42 @@ fn time<F: FnMut()>(mut body: F, iterations: usize, rounds: usize) -> u128 {
     median_ns(samples)
 }
 
-fn main() {
+const USAGE: &str = "usage: bench_a1 [seq:head_dim ...]";
+
+/// Parse shapes given as sequence length and head dimension. Every argument must be well formed, and both
+/// dimensions must be non-zero: a zero dimension makes the iteration count
+/// divide by zero, and a malformed argument must not be dropped silently.
+fn parse_shapes(args: &[String]) -> Result<Vec<(usize, usize)>, String> {
+    if args.is_empty() {
+        return Ok(vec![(128, 64), (512, 64), (2048, 128), (4096, 128)]);
+    }
+    args.iter()
+        .map(|arg| {
+            let invalid = || format!("invalid shape {arg:?}; {USAGE}");
+            let (seq, hd) = arg.split_once(':').ok_or_else(invalid)?;
+            let seq_len: usize = seq.parse().map_err(|_| invalid())?;
+            let head_dim: usize = hd.parse().map_err(|_| invalid())?;
+            if seq_len == 0 || head_dim == 0 {
+                return Err(format!(
+                    "shape {arg:?} must have non-zero dimensions; {USAGE}"
+                ));
+            }
+            seq_len
+                .checked_mul(head_dim)
+                .ok_or_else(|| format!("shape {arg:?} is too large; {USAGE}"))?;
+            Ok((seq_len, head_dim))
+        })
+        .collect()
+}
+
+fn main() -> std::process::ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let shapes: Vec<(usize, usize)> = if args.is_empty() {
-        vec![(128, 64), (512, 64), (2048, 128), (4096, 128)]
-    } else {
-        args.iter()
-            .filter_map(|arg| {
-                let parts: Vec<&str> = arg.split(':').collect();
-                match parts.as_slice() {
-                    [seq, hd] => Some(((*seq).parse().ok()?, (*hd).parse().ok()?)),
-                    _ => None,
-                }
-            })
-            .collect()
+    let shapes = match parse_shapes(&args) {
+        Ok(shapes) => shapes,
+        Err(message) => {
+            eprintln!("{message}");
+            return std::process::ExitCode::FAILURE;
+        }
     };
 
     println!("ADA-A1 dependency-free bench (median ns/iter, 11 rounds)");
@@ -122,5 +144,46 @@ fn main() {
         println!(
             "{seq_len},{head_dim},{iterations},{baseline},{one_exp},{baseline_neon},{one_exp_neon}"
         );
+    }
+    std::process::ExitCode::SUCCESS
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_shapes;
+
+    fn args(values: &[&str]) -> Vec<String> {
+        values.iter().map(|v| (*v).to_owned()).collect()
+    }
+
+    #[test]
+    fn no_arguments_uses_default_shapes() {
+        assert_eq!(
+            parse_shapes(&[]).unwrap(),
+            vec![(128, 64), (512, 64), (2048, 128), (4096, 128)]
+        );
+    }
+
+    #[test]
+    fn valid_shapes_are_parsed_in_order() {
+        assert_eq!(
+            parse_shapes(&args(&["128:64", "8:4"])).unwrap(),
+            vec![(128, 64), (8, 4)]
+        );
+    }
+
+    #[test]
+    fn malformed_shapes_are_rejected_instead_of_dropped() {
+        for bad in ["abc", "128", "128:", ":64", "1:2:3", "128:64x", "-1:4"] {
+            assert!(parse_shapes(&args(&[bad])).is_err(), "{bad}");
+        }
+        assert!(parse_shapes(&args(&["128:64", "typo"])).is_err());
+        assert!(parse_shapes(&args(&["99999999999999999999:2"])).is_err());
+    }
+
+    #[test]
+    fn zero_dimensions_are_rejected_before_division() {
+        assert!(parse_shapes(&args(&["0:64"])).is_err());
+        assert!(parse_shapes(&args(&["128:0"])).is_err());
     }
 }
