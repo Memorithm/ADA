@@ -2061,6 +2061,88 @@ mod tests {
     }
 
     #[test]
+    fn cegis_checkpoint_and_archive_reject_non_canonical_spellings() {
+        let mut partial = CegisEngine::new(
+            toy_search(vec![0, 1, 2]),
+            ToyOracle,
+            ToyGenerator,
+            CegisConfig::new(7, 8, 8, 4).unwrap(),
+            vec![fixture("seed-low", -1)],
+        )
+        .unwrap();
+        assert!(!partial.run_steps(1).unwrap());
+        let checkpoint = partial.checkpoint().unwrap();
+        let text = checkpoint.to_canonical_text();
+        assert_eq!(
+            CegisCheckpoint::from_canonical_text(&text).unwrap(),
+            checkpoint
+        );
+        let mut lines: Vec<&str> = text.lines().collect();
+        lines.swap(1, 2);
+        let reordered = lines.join("\n") + "\n";
+        let variants = [
+            reordered,
+            text.replacen(
+                "\ncheckpoint_format_version=1\n",
+                "\ncheckpoint_format_version=01\n",
+                1,
+            ),
+            text.replacen(
+                "\ncheckpoint_format_version=1\n",
+                "\ncheckpoint_format_version=+1\n",
+                1,
+            ),
+            text.replacen("\nconfig_seed=7\n", "\nconfig_seed=07\n", 1),
+            text.replacen("\nconfig_seed=7\n", "\nconfig_seed=+7\n", 1),
+        ];
+        for variant in variants {
+            assert_ne!(variant, text);
+            assert_eq!(
+                CegisCheckpoint::from_canonical_text(&variant),
+                Err(CegisError::InvalidCheckpoint(
+                    "text is not in canonical form".into()
+                )),
+                "{variant}"
+            );
+        }
+
+        let archive = partial.run_to_end().unwrap().to_run_archive().unwrap();
+        let text = archive.to_canonical_text();
+        assert_eq!(
+            CegisRunArchive::from_canonical_text(&text).unwrap(),
+            archive
+        );
+        let mut lines: Vec<&str> = text.lines().collect();
+        lines.swap(1, 2);
+        let reordered = lines.join("\n") + "\n";
+        let variants = [
+            reordered,
+            text.replacen(
+                "\narchive_format_version=1\n",
+                "\narchive_format_version=01\n",
+                1,
+            ),
+            text.replacen(
+                "\narchive_format_version=1\n",
+                "\narchive_format_version=+1\n",
+                1,
+            ),
+            text.replacen("\nconfig_seed=7\n", "\nconfig_seed=07\n", 1),
+            text.replacen("\nconfig_seed=7\n", "\nconfig_seed=+7\n", 1),
+        ];
+        for variant in variants {
+            assert_ne!(variant, text);
+            assert_eq!(
+                CegisRunArchive::from_canonical_text(&variant),
+                Err(CegisError::InvalidArtifact(
+                    "text is not in canonical form".into()
+                )),
+                "{variant}"
+            );
+        }
+    }
+
+    #[test]
     fn counterexample_artifact_rejects_non_canonical_spellings() {
         let runner = CegisEngine::new(
             toy_search(vec![0]),
