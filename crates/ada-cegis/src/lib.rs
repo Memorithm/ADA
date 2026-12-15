@@ -2239,4 +2239,164 @@ mod tests {
             );
         }
     }
+
+    fn structural_mutants(text: &str) -> Vec<(String, String)> {
+        let lines: Vec<String> = text.lines().map(str::to_owned).collect();
+        let join = |lines: &[String]| {
+            let mut joined = lines.join("\n");
+            joined.push('\n');
+            joined
+        };
+        let mut mutants = Vec::new();
+        for (index, line) in lines.iter().enumerate() {
+            let (key, value) = line.split_once('=').unwrap_or((line.as_str(), ""));
+            let edit = |replacement: Option<String>| {
+                let mut edited = lines.clone();
+                match replacement {
+                    Some(new_line) => edited[index] = new_line,
+                    None => {
+                        edited.remove(index);
+                    }
+                }
+                join(&edited)
+            };
+            mutants.push((format!("delete {key}"), edit(None)));
+            mutants.push((format!("empty {key}"), edit(Some(format!("{key}=")))));
+            mutants.push((format!("rename {key}"), edit(Some(format!("x{line}")))));
+            mutants.push((
+                format!("double equals {key}"),
+                edit(Some(format!("{line}="))),
+            ));
+            mutants.push((format!("no equals {key}"), edit(Some(key.to_owned()))));
+            if !value.is_empty() {
+                for replacement in ["+", " ", "G", "="] {
+                    let mut edited = value.to_owned();
+                    edited.replace_range(0..1, replacement);
+                    mutants.push((
+                        format!("first char {replacement:?} of {key}"),
+                        edit(Some(format!("{key}={edited}"))),
+                    ));
+                }
+                mutants.push((
+                    format!("drop last char of {key}"),
+                    edit(Some(format!("{key}={}", &value[..value.len() - 1]))),
+                ));
+            }
+            let mut duplicated = lines.clone();
+            duplicated.insert(index, line.clone());
+            mutants.push((format!("duplicate {key}"), join(&duplicated)));
+            if index + 1 < lines.len() {
+                let mut swapped = lines.clone();
+                swapped.swap(index, index + 1);
+                mutants.push((format!("swap {key}"), join(&swapped)));
+            }
+        }
+        mutants.push(("no final newline".into(), text.trim_end().to_owned()));
+        mutants.push(("CRLF".into(), text.replace('\n', "\r\n")));
+        mutants.push(("trailing field".into(), format!("{text}extra=1\n")));
+        mutants.push(("blank trailing line".into(), format!("{text}\n")));
+        mutants.push(("empty".into(), String::new()));
+        let step = if cfg!(miri) { 97 } else { 3 };
+        for cut in (0..text.len()).step_by(step) {
+            mutants.push((format!("truncate {cut}"), text[..cut].to_owned()));
+        }
+        mutants
+    }
+
+    fn toy_result() -> CegisResult<i32, i32> {
+        CegisEngine::new(
+            toy_search(vec![0, 1, 2]),
+            ToyOracle,
+            ToyGenerator,
+            CegisConfig::new(7, 8, 8, 4).unwrap(),
+            vec![fixture("seed-low", -1)],
+        )
+        .unwrap()
+        .run_to_end()
+        .unwrap()
+    }
+
+    #[test]
+    fn archive_decoder_rejects_every_structural_single_edit_mutation() {
+        let text = toy_result().to_run_archive().unwrap().to_canonical_text();
+        let stride = if cfg!(miri) { 11 } else { 1 };
+        for (label, mutant) in structural_mutants(&text).into_iter().step_by(stride) {
+            if mutant != text {
+                assert!(
+                    CegisRunArchive::from_canonical_text(&mutant).is_err(),
+                    "accepted archive mutant: {label}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn checkpoint_decoder_rejects_every_structural_single_edit_mutation() {
+        let mut engine = CegisEngine::new(
+            toy_search(vec![0, 1, 2]),
+            ToyOracle,
+            ToyGenerator,
+            CegisConfig::new(7, 8, 8, 4).unwrap(),
+            vec![fixture("seed-low", -1)],
+        )
+        .unwrap();
+        assert!(!engine.run_steps(1).unwrap());
+        let text = engine.checkpoint().unwrap().to_canonical_text();
+        let stride = if cfg!(miri) { 11 } else { 1 };
+        for (label, mutant) in structural_mutants(&text).into_iter().step_by(stride) {
+            if mutant != text {
+                assert!(
+                    CegisCheckpoint::from_canonical_text(&mutant).is_err(),
+                    "accepted checkpoint mutant: {label}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn hostile_counts_are_rejected_before_allocation_or_iteration() {
+        let archive_text = toy_result().to_run_archive().unwrap().to_canonical_text();
+        let mut engine = CegisEngine::new(
+            toy_search(vec![0, 1, 2]),
+            ToyOracle,
+            ToyGenerator,
+            CegisConfig::new(7, 8, 8, 4).unwrap(),
+            vec![fixture("seed-low", -1)],
+        )
+        .unwrap();
+        assert!(!engine.run_steps(1).unwrap());
+        let checkpoint_text = engine.checkpoint().unwrap().to_canonical_text();
+        let huge = [
+            "18446744073709551615",
+            "4294967296",
+            "1099511627776",
+            "65537",
+        ];
+        for (text, keys) in [
+            (
+                &archive_text,
+                ["active_fixture_count", "rejection_count", "survivor_count"],
+            ),
+            (
+                &checkpoint_text,
+                ["active_fixture_count", "rejection_count", "survivor_count"],
+            ),
+        ] {
+            for key in keys {
+                let prefix = format!("{key}=");
+                let Some(line) = text.lines().find(|line| line.starts_with(&prefix)) else {
+                    continue;
+                };
+                for value in huge {
+                    let mutant = text.replacen(line, &format!("{prefix}{value}"), 1);
+                    assert_ne!(&mutant, text);
+                    assert!(
+                        CegisRunArchive::from_canonical_text(&mutant).is_err()
+                            && CegisCheckpoint::from_canonical_text(&mutant).is_err(),
+                        "{key}={value}"
+                    );
+                }
+            }
+        }
+    }
 }

@@ -10,6 +10,19 @@ const SEED: u64 = 0xADA0_0000_0000_0001;
 const ROUNDS: usize = 21;
 const WARMUP_CALLS: usize = 20;
 
+/// Cap on sample slots reserved up front; larger round counts grow on demand.
+const MAX_PREALLOCATED_SAMPLES: usize = 4096;
+
+/// Up-front sample capacity for a configured round count (never trusts the
+/// environment-provided value for a single allocation).
+const fn sample_capacity(rounds: usize) -> usize {
+    if rounds < MAX_PREALLOCATED_SAMPLES {
+        rounds
+    } else {
+        MAX_PREALLOCATED_SAMPLES
+    }
+}
+
 /// Runtime configuration for the evidence runner.
 ///
 /// Every field defaults to the historical compile-time constant so the
@@ -287,8 +300,8 @@ fn run() -> Result<(), Box<dyn Error>> {
 
         warmup(&case, config.warmup_calls)?;
 
-        let mut baseline_samples = Vec::with_capacity(config.rounds);
-        let mut candidate_samples = Vec::with_capacity(config.rounds);
+        let mut baseline_samples = Vec::with_capacity(sample_capacity(config.rounds));
+        let mut candidate_samples = Vec::with_capacity(sample_capacity(config.rounds));
 
         for round in 0..config.rounds {
             if round % 2 == 0 {
@@ -330,6 +343,19 @@ fn main() -> Result<(), Box<dyn Error>> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn sample_preallocation_is_bounded_for_hostile_round_counts() {
+        assert_eq!(super::sample_capacity(0), 0);
+        assert_eq!(super::sample_capacity(7), 7);
+        assert_eq!(
+            super::sample_capacity(usize::MAX),
+            super::MAX_PREALLOCATED_SAMPLES
+        );
+        // Passing usize::MAX to Vec::with_capacity would be a capacity-overflow panic.
+        let samples: Vec<f64> = Vec::with_capacity(super::sample_capacity(usize::MAX));
+        assert!(samples.capacity() >= super::MAX_PREALLOCATED_SAMPLES);
+    }
+
     use super::*;
 
     #[test]

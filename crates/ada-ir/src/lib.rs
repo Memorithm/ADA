@@ -12,6 +12,10 @@
 
 /// Maximum statements accepted in a program; bounds interpretation cost.
 pub const MAX_PROGRAM_LENGTH: usize = 256;
+/// Maximum scalar state slots a program may declare; bounds interpreter allocation.
+pub const MAX_STATE_SLOTS: usize = 1 << 16;
+/// Maximum vector registers a program may declare; bounds interpreter allocation.
+pub const MAX_VECTOR_REGISTERS: usize = 1 << 16;
 
 /// Scalar binary arithmetic and lattice operations.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -190,6 +194,9 @@ impl Program {
         }
         if self.state_slots == 0 || self.vector_registers == 0 {
             return Err("ADA-IR program must declare at least one state slot and vector register");
+        }
+        if self.state_slots > MAX_STATE_SLOTS || self.vector_registers > MAX_VECTOR_REGISTERS {
+            return Err("ADA-IR program exceeds the state-slot or vector-register budget");
         }
 
         for statement in &self.statements {
@@ -1104,5 +1111,51 @@ mod tests {
         ] {
             assert!(from_ir_text(malformed).is_err(), "accepted: {malformed}");
         }
+    }
+
+    #[test]
+    fn hostile_text_is_rejected_without_exhausting_stack_or_memory() {
+        use super::text::from_ir_text;
+        // Far beyond the parser limit; smaller under Miri to keep it cheap.
+        let depth = if cfg!(miri) { 2_000 } else { 200_000 };
+        let nested = format!(
+            "(program (state-slots 1) (vector-registers 1) (store-state 0 {}(const 0x3ff0000000000000){}))",
+            "(exp ".repeat(depth),
+            ")".repeat(depth)
+        );
+        assert!(from_ir_text(&nested).is_err());
+        let opens = format!("(program {}", "(".repeat(depth));
+        assert!(from_ir_text(&opens).is_err());
+        // Declared storage is bounded: these used to parse and then abort the
+        // process with an allocation failure when the interpreter was built.
+        for (slots, registers) in [
+            ("1099511627776", "1"),
+            ("18446744073709551615", "1"),
+            ("1", "1099511627776"),
+            ("1", "18446744073709551615"),
+        ] {
+            let text = format!(
+                "(program (state-slots {slots}) (vector-registers {registers}) (store-state 0 (const 0x3ff0000000000000)))"
+            );
+            assert_eq!(
+                from_ir_text(&text),
+                Err("ADA-IR program exceeds the state-slot or vector-register budget")
+            );
+        }
+    }
+
+    #[test]
+    fn declared_storage_limit_is_exact_and_enforced_by_the_interpreter() {
+        let program = |state_slots, vector_registers| Program {
+            state_slots,
+            vector_registers,
+            statements: Vec::new(),
+        };
+        assert!(Interpreter::new(program(MAX_STATE_SLOTS, 1)).is_ok());
+        assert!(Interpreter::new(program(1, MAX_VECTOR_REGISTERS)).is_ok());
+        assert!(Interpreter::new(program(MAX_STATE_SLOTS + 1, 1)).is_err());
+        assert!(Interpreter::new(program(1, MAX_VECTOR_REGISTERS + 1)).is_err());
+        assert!(Interpreter::new(program(usize::MAX, 1)).is_err());
+        assert!(Interpreter::new(program(1, usize::MAX)).is_err());
     }
 }

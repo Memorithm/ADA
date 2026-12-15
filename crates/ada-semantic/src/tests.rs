@@ -457,3 +457,411 @@ selection_value=+2
         );
     }
 }
+
+fn replace_field(text: &str, key: &str, value: &str) -> String {
+    let prefix = format!("{key}=");
+    assert!(text.lines().any(|line| line.starts_with(&prefix)), "{key}");
+    let mut out = String::new();
+    for line in text.lines() {
+        if line.starts_with(&prefix) {
+            out.push_str(&prefix);
+            out.push_str(value);
+        } else {
+            out.push_str(line);
+        }
+        out.push('\n');
+    }
+    out
+}
+
+#[test]
+fn every_rule_combination_round_trips_through_canonical_text() {
+    let masks = [
+        MaskRule::Unmasked,
+        MaskRule::Causal,
+        MaskRule::External {
+            identity: "mask-v1".into(),
+        },
+    ];
+    let selections = [
+        SelectionRule::All,
+        SelectionRule::Window { radius: 0 },
+        SelectionRule::Window { radius: 3 },
+        SelectionRule::TopK { k: 1 },
+        SelectionRule::TopK { k: 4096 },
+    ];
+    let transforms = [InputTransform::Identity, InputTransform::CenterRows];
+    let weights = [
+        WeightRule::Softmax,
+        WeightRule::SignedDifference {
+            positive_scale: 1.0,
+            negative_scale: 0.5,
+        },
+    ];
+    let mut round_tripped = 0_usize;
+    for mask in &masks {
+        for selection in selections {
+            for transform in transforms {
+                for weight in weights {
+                    let weight_contract = match weight {
+                        WeightRule::Softmax => WeightContract::ProbabilitySimplex,
+                        WeightRule::SignedDifference { .. } => WeightContract::Signed,
+                    };
+                    let descriptor = SemanticDescriptor::new(
+                        semantic_id(SemanticFamily::Experimental, "combo"),
+                        mask.descriptor_contract(),
+                        StateContract::Stateless,
+                        weight_contract,
+                    );
+                    let program = SemanticProgram::new(SemanticProgramSpec {
+                        descriptor,
+                        input_transform: transform,
+                        affinity: AffinityRule::ScaledDotProduct { scale: 0.125 },
+                        mask: mask.clone(),
+                        selection,
+                        weight,
+                        value_mix: ValueMixRule::WeightedSum,
+                        output: OutputRule::Identity,
+                    })
+                    .unwrap();
+                    let text = program.to_canonical_text();
+                    let decoded = SemanticProgram::from_canonical_text(&text).unwrap();
+                    assert_eq!(decoded, program);
+                    assert_eq!(decoded.to_canonical_text(), text);
+                    assert_eq!(decoded.fingerprint(), program.fingerprint());
+                    round_tripped += 1;
+                }
+            }
+        }
+    }
+    assert_eq!(round_tripped, 3 * 5 * 2 * 2);
+}
+
+#[test]
+fn every_semantic_family_round_trips() {
+    for family in [
+        SemanticFamily::StandardSoftmax,
+        SemanticFamily::DifferentialSigned,
+        SemanticFamily::ToeplitzStructured,
+        SemanticFamily::ProlateConcentration,
+        SemanticFamily::GroundStateGreen,
+        SemanticFamily::SpectralFlow,
+        SemanticFamily::RecurrentMemory,
+        SemanticFamily::Hybrid,
+        SemanticFamily::Experimental,
+    ] {
+        let program = SemanticProgram::standard_softmax(
+            semantic_id(family, "family"),
+            MaskRule::Unmasked,
+            SelectionRule::All,
+            1.0,
+        )
+        .unwrap();
+        let text = program.to_canonical_text();
+        assert_eq!(
+            SemanticProgram::from_canonical_text(&text)
+                .unwrap()
+                .descriptor()
+                .id()
+                .family(),
+            family
+        );
+    }
+}
+
+#[test]
+fn semantic_decoder_rejects_structural_single_edit_mutations() {
+    let program = SemanticProgram::signed_difference(
+        semantic_id(SemanticFamily::DifferentialSigned, "mutation-target"),
+        MaskRule::External {
+            identity: "mask-v1".into(),
+        },
+        SelectionRule::TopK { k: 2 },
+        0.5,
+        1.0,
+        0.25,
+    )
+    .unwrap();
+    let text = program.to_canonical_text();
+    assert_eq!(
+        SemanticProgram::from_canonical_text(&text).unwrap(),
+        program
+    );
+    let lines: Vec<String> = text.lines().map(str::to_owned).collect();
+    let join = |lines: &[String]| {
+        let mut joined = lines.join("\n");
+        joined.push('\n');
+        joined
+    };
+    let mut mutants: Vec<(String, String)> = Vec::new();
+    for (index, line) in lines.iter().enumerate() {
+        let (key, value) = line.split_once('=').unwrap_or((line.as_str(), ""));
+        let edit = |replacement: Option<String>| {
+            let mut edited = lines.clone();
+            match replacement {
+                Some(new_line) => edited[index] = new_line,
+                None => {
+                    edited.remove(index);
+                }
+            }
+            join(&edited)
+        };
+        mutants.push((format!("delete {key}"), edit(None)));
+        mutants.push((format!("empty {key}"), edit(Some(format!("{key}=")))));
+        mutants.push((format!("rename {key}"), edit(Some(format!("x{line}")))));
+        mutants.push((
+            format!("double equals {key}"),
+            edit(Some(format!("{line}="))),
+        ));
+        mutants.push((format!("no equals {key}"), edit(Some(key.to_owned()))));
+        for replacement in ["+", " ", "G", "="] {
+            if !value.is_empty() {
+                let mut edited = value.to_owned();
+                edited.replace_range(0..1, replacement);
+                mutants.push((
+                    format!("first char {replacement:?} of {key}"),
+                    edit(Some(format!("{key}={edited}"))),
+                ));
+            }
+        }
+        let mut duplicated = lines.clone();
+        duplicated.insert(index, line.clone());
+        mutants.push((format!("duplicate {key}"), join(&duplicated)));
+        if index + 1 < lines.len() {
+            let mut swapped = lines.clone();
+            swapped.swap(index, index + 1);
+            mutants.push((format!("swap {key}"), join(&swapped)));
+        }
+    }
+    mutants.push(("no final newline".into(), text.trim_end().to_owned()));
+    mutants.push(("CRLF".into(), text.replace('\n', "\r\n")));
+    mutants.push(("trailing field".into(), format!("{text}extra=1\n")));
+    mutants.push(("blank trailing line".into(), format!("{text}\n")));
+    mutants.push(("plus version".into(), text.replacen("-V1", "-V+1", 1)));
+    mutants.push(("padded version".into(), text.replacen("-V1", "-V01", 1)));
+    mutants.push(("empty".into(), String::new()));
+    let step = if cfg!(miri) { 17 } else { 1 };
+    for cut in (0..text.len()).step_by(step) {
+        mutants.push((format!("truncate {cut}"), text[..cut].to_owned()));
+    }
+    let stride = if cfg!(miri) { 7 } else { 1 };
+    for (label, mutant) in mutants.into_iter().step_by(stride) {
+        if mutant != text {
+            assert!(
+                SemanticProgram::from_canonical_text(&mutant).is_err(),
+                "accepted mutant: {label}"
+            );
+        }
+    }
+}
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn semantic_decoder_rejects_each_invalid_field_value() {
+    let signed = SemanticProgram::signed_difference(
+        semantic_id(SemanticFamily::DifferentialSigned, "invalid-values"),
+        MaskRule::External {
+            identity: "m".into(),
+        },
+        SelectionRule::Window { radius: 2 },
+        0.5,
+        1.0,
+        0.25,
+    )
+    .unwrap();
+    let signed_text = signed.to_canonical_text();
+    let softmax_text = standard().to_canonical_text();
+    let nan = format!("0x{:016x}", f64::NAN.to_bits());
+    let inf = format!("0x{:016x}", f64::INFINITY.to_bits());
+    let zero = format!("0x{:016x}", 0.0_f64.to_bits());
+    let negative = format!("0x{:016x}", (-1.0_f64).to_bits());
+    let uppercase = format!("0x{:016X}", 1.0_f64.to_bits());
+    let one = format!("0x{:016x}", 1.0_f64.to_bits());
+    let cases: Vec<(&str, &str, &str, String)> = vec![
+        (
+            "signed",
+            "semantic_family",
+            "unknown",
+            "unknown family".into(),
+        ),
+        ("signed", "semantic_name", "", "empty name".into()),
+        ("signed", "semantic_name", "zz", "non-hex name".into()),
+        ("signed", "semantic_name", "ff", "non-utf8 name".into()),
+        (
+            "signed",
+            "semantic_name",
+            "ABCD",
+            "uppercase hex name".into(),
+        ),
+        (
+            "signed",
+            "semantic_revision",
+            "4294967296",
+            "revision overflow".into(),
+        ),
+        (
+            "signed",
+            "semantic_revision",
+            "01",
+            "padded revision".into(),
+        ),
+        (
+            "signed",
+            "semantic_revision",
+            "-1",
+            "negative revision".into(),
+        ),
+        ("signed", "descriptor_state", "stateful", "stateful".into()),
+        (
+            "signed",
+            "descriptor_mask",
+            "bogus",
+            "descriptor mask".into(),
+        ),
+        (
+            "signed",
+            "descriptor_weights",
+            "bogus",
+            "descriptor weights".into(),
+        ),
+        ("signed", "input_transform", "bogus", "transform".into()),
+        ("signed", "affinity_kind", "bogus", "affinity".into()),
+        ("signed", "affinity_value", &nan, "nan scale".into()),
+        ("signed", "affinity_value", &inf, "inf scale".into()),
+        ("signed", "affinity_value", &zero, "zero scale".into()),
+        (
+            "signed",
+            "affinity_value",
+            &negative,
+            "negative scale".into(),
+        ),
+        (
+            "signed",
+            "affinity_value",
+            &uppercase,
+            "uppercase float".into(),
+        ),
+        ("signed", "affinity_value", "0x3ff", "short float".into()),
+        (
+            "signed",
+            "affinity_value",
+            "3ff0000000000000",
+            "float without prefix".into(),
+        ),
+        ("signed", "affinity_value", "1.0", "decimal float".into()),
+        ("signed", "mask_kind", "bogus", "mask kind".into()),
+        ("signed", "mask_value", "", "empty external identity".into()),
+        ("signed", "mask_value", "-", "dash external identity".into()),
+        (
+            "signed",
+            "mask_value",
+            "abc",
+            "odd external identity".into(),
+        ),
+        ("signed", "selection_kind", "bogus", "selection kind".into()),
+        ("signed", "selection_value", "-", "dash window".into()),
+        ("signed", "selection_value", "+2", "plus radius".into()),
+        ("signed", "selection_value", "02", "padded radius".into()),
+        (
+            "signed",
+            "selection_value",
+            "99999999999999999999999",
+            "overflow radius".into(),
+        ),
+        ("signed", "weight_kind", "bogus", "weight kind".into()),
+        (
+            "signed",
+            "weight_positive_scale",
+            &zero,
+            "zero positive scale".into(),
+        ),
+        (
+            "signed",
+            "weight_positive_scale",
+            &nan,
+            "nan positive scale".into(),
+        ),
+        (
+            "signed",
+            "weight_negative_scale",
+            &negative,
+            "negative negative scale".into(),
+        ),
+        (
+            "signed",
+            "weight_negative_scale",
+            "-",
+            "dash negative scale".into(),
+        ),
+        ("signed", "value_mix", "bogus", "value mix".into()),
+        ("signed", "output", "bogus", "output".into()),
+        ("softmax", "mask_value", "x", "unmasked with value".into()),
+        ("softmax", "selection_value", "1", "all with value".into()),
+        (
+            "softmax",
+            "weight_positive_scale",
+            &one,
+            "softmax with positive scale".into(),
+        ),
+        (
+            "softmax",
+            "weight_negative_scale",
+            &one,
+            "softmax with negative scale".into(),
+        ),
+        (
+            "softmax",
+            "selection_kind",
+            "top-k",
+            "top-k without k".into(),
+        ),
+        (
+            "softmax",
+            "selection_kind",
+            "window",
+            "window without radius".into(),
+        ),
+    ];
+    let mut failures = Vec::new();
+    for (which, key, value, label) in cases {
+        let base = if which == "signed" {
+            &signed_text
+        } else {
+            &softmax_text
+        };
+        let mutant = replace_field(base, key, value);
+        if SemanticProgram::from_canonical_text(&mutant).is_ok() {
+            failures.push(label);
+        }
+    }
+    assert!(failures.is_empty(), "accepted: {failures:?}");
+    // Selection rules with a zero top-k are invalid.
+    let top_k = SemanticProgram::standard_softmax(
+        semantic_id(SemanticFamily::StandardSoftmax, "top-k"),
+        MaskRule::Unmasked,
+        SelectionRule::TopK { k: 1 },
+        1.0,
+    )
+    .unwrap()
+    .to_canonical_text();
+    assert!(
+        SemanticProgram::from_canonical_text(&replace_field(&top_k, "selection_value", "0"))
+            .is_err()
+    );
+}
+
+#[test]
+fn semantic_decoder_rejects_descriptor_that_contradicts_rules() {
+    let text = standard().to_canonical_text();
+    // A descriptor that claims another mask or weight contract than the rules
+    // implement must never decode to a program with that descriptor.
+    for (key, value) in [
+        ("descriptor_mask", "causal"),
+        ("descriptor_mask", "external"),
+        ("descriptor_weights", "signed"),
+    ] {
+        let mutant = replace_field(&text, key, value);
+        let decoded = SemanticProgram::from_canonical_text(&mutant);
+        assert!(decoded.is_err(), "{key}={value} accepted: {decoded:?}");
+    }
+}
