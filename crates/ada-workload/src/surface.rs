@@ -193,11 +193,16 @@ impl AttentionSurfaceIdentity {
         text
     }
 
-    /// Decode and validate canonical surface identity text.
+    /// Strictly decode and validate canonical surface identity text.
+    ///
+    /// The input must be exactly the text produced by
+    /// `[Self::to_canonical_text]`; any other spelling of the same identity is
+    /// rejected.
     ///
     /// # Errors
     ///
-    /// Returns an error for malformed, incomplete, oversized, or unsupported
+    /// Returns an error for non-canonical text (for example reordered fields,
+    /// leading zeros, or a leading `+`), and for malformed, incomplete, oversized, or unsupported
     /// text.
     #[allow(clippy::too_many_lines)]
     pub fn from_canonical_text(text: &str) -> Result<Self, AttentionSurfaceError> {
@@ -317,7 +322,13 @@ impl AttentionSurfaceIdentity {
             topology,
             head_grouping,
         })?;
-        Self::new(geometry, mask, mode)
+        let identity = Self::new(geometry, mask, mode)?;
+        if identity.to_canonical_text() != text {
+            return Err(AttentionSurfaceError::MalformedCanonicalText(
+                "text is not in canonical form".into(),
+            ));
+        }
+        Ok(identity)
     }
 
     /// Stable dual-lane fingerprint over canonical surface text.
@@ -482,5 +493,42 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn surface_codec_rejects_non_canonical_spellings() {
+        let identity = AttentionSurfaceIdentity::new(
+            sample_geometry(),
+            MaskSpec::new(MaskKind::Causal).unwrap(),
+            WorkloadMode::Prefill,
+        )
+        .unwrap();
+        let text = identity.to_canonical_text();
+        assert_eq!(
+            AttentionSurfaceIdentity::from_canonical_text(&text).unwrap(),
+            identity
+        );
+
+        let mut lines: Vec<&str> = text.lines().collect();
+        lines.swap(1, 2);
+        let reordered = lines.join("\n") + "\n";
+        let variants = [
+            reordered,
+            text.replacen("\nversion=1\n", "\nversion=01\n", 1),
+            text.replacen("\nversion=1\n", "\nversion=+1\n", 1),
+            text.replacen("\nquery_heads=8\n", "\nquery_heads=08\n", 1),
+            text.replacen("\nquery_heads=8\n", "\nquery_heads=+8\n", 1),
+            text.replacen("\nbatch_count=2\n", "\nbatch_count=02\n", 1),
+        ];
+        for variant in variants {
+            assert_ne!(variant, text);
+            assert_eq!(
+                AttentionSurfaceIdentity::from_canonical_text(&variant),
+                Err(AttentionSurfaceError::MalformedCanonicalText(
+                    "text is not in canonical form".into()
+                )),
+                "{variant}"
+            );
+        }
     }
 }
