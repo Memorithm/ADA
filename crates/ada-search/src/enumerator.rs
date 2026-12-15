@@ -1375,4 +1375,41 @@ mod tests {
         assert_eq!(engine.stats().adversarial_falsified(), 1);
         assert_eq!(engine.stats().cost_dominated(), 1);
     }
+
+    #[test]
+    fn search_checkpoint_rejects_non_canonical_spellings() {
+        let space = SemanticSearchSpace::new(SemanticSearchConfig::default()).unwrap();
+        let budget = budget(64, 64, MAX_PROGRAM_COST);
+        let mut partial = SearchEngine::new(space.clone(), budget).unwrap();
+        for _ in 0..3 {
+            partial.next_candidate().unwrap();
+        }
+        let checkpoint = partial.checkpoint();
+        let text = checkpoint.to_canonical_text();
+        assert_eq!(
+            SearchCheckpoint::from_canonical_text(&text).unwrap(),
+            checkpoint
+        );
+
+        let mut lines: Vec<&str> = text.lines().collect();
+        lines.swap(1, 2);
+        let reordered = lines.join("\n") + "\n";
+        let variants = [
+            reordered,
+            text.replacen("\nnext_ordinal=3\n", "\nnext_ordinal=03\n", 1),
+            text.replacen("\nnext_ordinal=3\n", "\nnext_ordinal=+3\n", 1),
+            text.replacen("\nseen_count=3\n", "\nseen_count=03\n", 1),
+            text.replacen("\nmax_candidates=64\n", "\nmax_candidates=064\n", 1),
+        ];
+        for variant in variants {
+            assert_ne!(variant, text);
+            assert_eq!(
+                SearchCheckpoint::from_canonical_text(&variant),
+                Err(SearchError::InvalidCheckpoint(
+                    "text is not in canonical form".into()
+                )),
+                "{variant}"
+            );
+        }
+    }
 }
