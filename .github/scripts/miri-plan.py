@@ -37,9 +37,19 @@ MAX_SHARDS = 3
 #   cone_tree 103, two_stage 93, holder 78, norm_sum 47, norm_order 45, centered 41,
 #   split_dim 22, qk_box 15, two_stat 8, block_sparse 5, qk_hierarchy 4, temporal_anchor 4.
 # Balancing by #[test] count put reduced_rank together with three other modules in a 48 min shard.
+#
+# Per-test measurement of reduced_rank on three CI runs (jobs 152242919313, 152283499184,
+# 152413881770): witness_wins_on_hidden_low_rank_structure 4056 s, 4019 s, 2221 s (it is a
+# single test, n=1024, d=64, not shrunk under Miri); the six other tests of the module take
+# 103 s, 101 s and 57 s in total. The slow test therefore runs alone in its own shard, with
+# exactly the same code and size under Miri, and the module's other tests are spread over the
+# ordinary groups. It still sets the floor of a full run, since a test cannot be split.
+SLOW_TESTS = {
+    "ada-a3-certified-softmax": ["reduced_rank::tests::witness_wins_on_hidden_low_rank_structure"],
+}
 MODULE_SECONDS = {
     "ada-a3-certified-softmax": {
-        "reduced_rank": 2759, "proj_order": 342, "quant_screen": 216, "value_radius": 181,
+        "reduced_rank": 100, "proj_order": 342, "quant_screen": 216, "value_radius": 181,
         "cone_bucket": 163, "pca_rotate": 136, "cone_tree": 103, "two_stage": 93,
         "holder": 78, "norm_sum": 47, "norm_order": 45, "centered": 41,
         "split_dim": 22, "qk_box": 15, "two_stat": 8, "block_sparse": 5,
@@ -47,7 +57,7 @@ MODULE_SECONDS = {
     }
 }
 # Target seconds per module group; the group count follows from the measured total.
-SPLIT_TARGET_SECONDS = 1100
+SPLIT_TARGET_SECONDS = 500
 SPLIT_MAX_GROUPS = 6
 SPLIT_CRATES = ("ada-a3-certified-softmax",)
 # Seconds of Miri time per crate when known (see .github/miri-weights.json); missing crates
@@ -182,10 +192,17 @@ def shard(selected, pkgs, table):
         if name not in rest:
             continue
         rest.discard(name)
+        slow = SLOW_TESTS.get(name, [])
         mods = module_groups(name, pkgs)
         for i, group in enumerate(mods):
             filters = " ".join(f"{m}::" for m in group)
-            include.append({"name": f"{name} part {i + 1}", "packages": f"-p {name} -- {filters}"})
+            # A group that contains a module with a slow test must not run that test itself
+            # (the filter is a substring match); it has its own shard below.
+            skips = " ".join(f"--skip {t}" for t in slow if t.split("::")[0] in group)
+            args = f"{filters} {skips}".strip()
+            include.append({"name": f"{name} part {i + 1}", "packages": f"-p {name} -- {args}"})
+        for t in slow:
+            include.append({"name": f"{name} slow {t.split('::')[-1]}", "packages": f"-p {name} -- --exact {t}"})
         skips = " ".join(f"--skip {m}::" for g in mods for m in g)
         include.append({"name": f"{name} remainder", "packages": f"-p {name} -- {skips}"})
     include += pack(rest, pkgs, table)
