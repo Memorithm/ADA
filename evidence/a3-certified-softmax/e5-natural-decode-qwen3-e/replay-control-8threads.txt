@@ -1,0 +1,27 @@
+records: 2304 (unique record identities: ok)
+sequences: 48 (sample x layer x query head), steps per sequence: 48, cached-key prefix mismatches between consecutive steps: 0
+
+layer  rel_step_mean  rel_step_median  cos_mean  cos_median
+    0          0.764            0.769     0.706       0.724
+   13          0.622            0.577     0.799       0.839
+   27          0.355            0.351     0.938       0.942
+
+eps     layer  phase  steps  rows_mean  rows_min  cost_mean  cost_median  cost_max  frac_cost<1  anchors_mean
+1e-2        0   cold     16     1.0000    1.0000     1.0000       1.0000    1.0000        0.000           0.0
+1e-2        0   warm    752     1.0000    1.0000     1.0066       1.0065    1.0077        0.000           1.0
+1e-2       13   cold     16     1.0000    1.0000     1.0000       1.0000    1.0000        0.000           0.0
+1e-2       13   warm    752     1.0000    0.9879     1.0066       1.0065    1.0120        0.001           1.0
+1e-2       27   cold     16     1.0000    1.0000     1.0000       1.0000    1.0000        0.000           0.0
+1e-2       27   warm    752     1.0000    1.0000     1.0066       1.0065    1.0077        0.000           1.0
+1e-2      all   cold     48     1.0000    1.0000     1.0000       1.0000    1.0000        0.000           0.0
+1e-2      all   warm   2256     1.0000    0.9879     1.0066       1.0065    1.0120        0.000           1.0
+1e-4        0   cold     16     1.0000    1.0000     1.0000       1.0000    1.0000        0.000           0.0
+1e-4        0   warm    752     1.0000    1.0000     1.0066       1.0065    1.0077        0.000           1.0
+1e-4       13   cold     16     1.0000    1.0000     1.0000       1.0000    1.0000        0.000           0.0
+1e-4       13   warm    752     1.0000    1.0000     1.0066       1.0065    1.0077        0.000           1.0
+1e-4       27   cold     16     1.0000    1.0000     1.0000       1.0000    1.0000        0.000           0.0
+1e-4       27   warm    752     1.0000    1.0000     1.0066       1.0065    1.0077        0.000           1.0
+1e-4      all   cold     48     1.0000    1.0000     1.0000       1.0000    1.0000        0.000           0.0
+1e-4      all   warm   2256     1.0000    1.0000     1.0066       1.0065    1.0077        0.000           1.0
+
+soundness: 4608 checked cases, 0 violations, 0 step failures; max observed L1 / certificate 0.000
