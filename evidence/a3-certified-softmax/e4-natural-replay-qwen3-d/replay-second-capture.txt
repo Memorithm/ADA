@@ -1,0 +1,145 @@
+capture_id=qwen3-0.6b-e4-wikitext2raw-val16-evidence
+model=Qwen/Qwen3-0.6B revision=c1899de289a04d12100db370d81485cdf75e47ca
+records=768
+v_capture_id=qwen3-0.6b-e4-wikitext2raw-val16-v-evidence
+v_records=384
+cases=23808 soundness_violations=0
+soundness cone_bucket_r1.05_t0.7 cases=1536 violations=0 max_err_over_cert=9.989e-1
+soundness cone_bucket_r1.1_t0.9 cases=1536 violations=0 max_err_over_cert=9.989e-1
+soundness cone_bucket_r1.25_t0.5 cases=1536 violations=0 max_err_over_cert=9.990e-1
+soundness cone_tree_leaf16 cases=1536 violations=0 max_err_over_cert=9.989e-1
+soundness cone_tree_leaf4 cases=1536 violations=0 max_err_over_cert=9.989e-1
+soundness pca_split_m16 cases=1536 violations=0 max_err_over_cert=2.862e-1
+soundness pca_split_m32 cases=1536 violations=0 max_err_over_cert=4.129e-1
+soundness pca_split_m64 cases=1536 violations=0 max_err_over_cert=1.000e0
+soundness split_dim_m16 cases=1536 violations=0 max_err_over_cert=0.000e0
+soundness split_dim_m32 cases=1536 violations=0 max_err_over_cert=0.000e0
+soundness split_dim_m64 cases=1536 violations=0 max_err_over_cert=1.580e-4
+soundness value_radius_centered cases=2304 violations=0 max_err_over_cert=0.000e0
+soundness value_radius_suffix cases=2304 violations=0 max_err_over_cert=8.162e-1
+soundness value_radius_uncentered cases=2304 violations=0 max_err_over_cert=0.000e0
+method	layer	eps	rows_mean	rows_median	cost_mean	cost_median	(see header of a3_natural_replay_d.rs for rows/cost definitions; value_radius eps = relative budget rho)
+cone_bucket_r1.05_t0.7	0	1e-2	0.9898	0.9961	1.1086	1.0859
+cone_bucket_r1.05_t0.7	0	1e-4	0.9961	1.0000	1.1149	1.0898
+cone_bucket_r1.05_t0.7	13	1e-2	0.8668	0.8828	1.2698	1.2578
+cone_bucket_r1.05_t0.7	13	1e-4	0.9641	0.9688	1.3671	1.3516
+cone_bucket_r1.05_t0.7	27	1e-2	0.9745	0.9844	1.0940	1.0859
+cone_bucket_r1.05_t0.7	27	1e-4	0.9869	0.9883	1.1063	1.0938
+cone_bucket_r1.1_t0.9	0	1e-2	0.9964	1.0000	1.0689	1.0508
+cone_bucket_r1.1_t0.9	0	1e-4	0.9988	1.0000	1.0713	1.0547
+cone_bucket_r1.1_t0.9	13	1e-2	0.5700	0.5898	1.4557	1.4766
+cone_bucket_r1.1_t0.9	13	1e-4	0.9060	0.9375	1.7917	1.8047
+cone_bucket_r1.1_t0.9	27	1e-2	0.7452	0.7734	1.2684	1.2422
+cone_bucket_r1.1_t0.9	27	1e-4	0.9004	0.9062	1.4236	1.3711
+cone_bucket_r1.25_t0.5	0	1e-2	0.9987	1.0000	1.0353	1.0234
+cone_bucket_r1.25_t0.5	0	1e-4	0.9997	1.0000	1.0363	1.0273
+cone_bucket_r1.25_t0.5	13	1e-2	0.9834	0.9844	1.0754	1.0703
+cone_bucket_r1.25_t0.5	13	1e-4	0.9940	0.9961	1.0860	1.0781
+cone_bucket_r1.25_t0.5	27	1e-2	0.9989	1.0000	1.0264	1.0195
+cone_bucket_r1.25_t0.5	27	1e-4	0.9994	1.0000	1.0269	1.0234
+cone_tree_leaf16	0	1e-2	0.9988	1.0000	1.1956	1.1992
+cone_tree_leaf16	0	1e-4	0.9995	1.0000	1.1962	1.1992
+cone_tree_leaf16	13	1e-2	0.9995	1.0000	1.1912	1.1934
+cone_tree_leaf16	13	1e-4	0.9998	1.0000	1.1914	1.1934
+cone_tree_leaf16	27	1e-2	0.9987	1.0000	1.2044	1.2031
+cone_tree_leaf16	27	1e-4	0.9990	1.0000	1.2047	1.2031
+cone_tree_leaf4	0	1e-2	0.9468	0.9531	1.6877	1.6875
+cone_tree_leaf4	0	1e-4	0.9772	0.9863	1.7184	1.7168
+cone_tree_leaf4	13	1e-2	0.9603	0.9609	1.6818	1.6816
+cone_tree_leaf4	13	1e-4	0.9886	0.9902	1.7101	1.7070
+cone_tree_leaf4	27	1e-2	0.9539	0.9531	1.6798	1.6797
+cone_tree_leaf4	27	1e-4	0.9726	0.9727	1.6985	1.6992
+pca_split_m16	0	1e-2	0.9943	1.0000	1.9325	1.8086
+pca_split_m16	0	1e-4	0.9997	1.0000	1.9372	1.9795
+pca_split_m16	13	1e-2	0.9967	1.0000	1.9346	1.9727
+pca_split_m16	13	1e-4	1.0000	1.0000	1.9375	2.0000
+pca_split_m16	27	1e-2	0.9997	1.0000	1.9372	1.9932
+pca_split_m16	27	1e-4	1.0000	1.0000	1.9375	2.0000
+pca_split_m32	0	1e-2	0.9572	0.9961	1.9054	1.6602
+pca_split_m32	0	1e-4	0.9901	1.0000	1.9300	1.9121
+pca_split_m32	13	1e-2	0.9677	0.9844	1.9133	1.9004
+pca_split_m32	13	1e-4	0.9983	1.0000	1.9362	1.9883
+pca_split_m32	27	1e-2	0.9629	0.9922	1.9097	1.9121
+pca_split_m32	27	1e-4	0.9966	1.0000	1.9349	1.9941
+pca_split_m64	0	1e-2	0.7750	0.8789	1.8250	1.5078
+pca_split_m64	0	1e-4	0.9265	0.9883	1.9008	1.5898
+pca_split_m64	13	1e-2	0.7861	0.8418	1.8306	1.7656
+pca_split_m64	13	1e-4	0.9702	0.9844	1.9226	1.9570
+pca_split_m64	27	1e-2	0.6494	0.7539	1.7622	1.6523
+pca_split_m64	27	1e-4	0.9367	0.9824	1.9058	1.9102
+split_dim_m16	0	1e-2	1.0000	1.0000	1.0000	1.0000
+split_dim_m16	0	1e-4	1.0000	1.0000	1.0000	1.0000
+split_dim_m16	13	1e-2	1.0000	1.0000	1.0000	1.0000
+split_dim_m16	13	1e-4	1.0000	1.0000	1.0000	1.0000
+split_dim_m16	27	1e-2	1.0000	1.0000	1.0000	1.0000
+split_dim_m16	27	1e-4	1.0000	1.0000	1.0000	1.0000
+split_dim_m32	0	1e-2	1.0000	1.0000	1.0000	1.0000
+split_dim_m32	0	1e-4	1.0000	1.0000	1.0000	1.0000
+split_dim_m32	13	1e-2	1.0000	1.0000	1.0000	1.0000
+split_dim_m32	13	1e-4	1.0000	1.0000	1.0000	1.0000
+split_dim_m32	27	1e-2	1.0000	1.0000	1.0000	1.0000
+split_dim_m32	27	1e-4	1.0000	1.0000	1.0000	1.0000
+split_dim_m64	0	1e-2	1.0000	1.0000	1.0000	1.0000
+split_dim_m64	0	1e-4	1.0000	1.0000	1.0000	1.0000
+split_dim_m64	13	1e-2	0.9997	1.0000	0.9999	1.0000
+split_dim_m64	13	1e-4	1.0000	1.0000	1.0000	1.0000
+split_dim_m64	27	1e-2	1.0000	1.0000	1.0000	1.0000
+split_dim_m64	27	1e-4	1.0000	1.0000	1.0000	1.0000
+value_radius_centered	0	5e-1	1.0000	1.0000	1.0000	1.0000
+value_radius_centered	0	1e-1	1.0000	1.0000	1.0000	1.0000
+value_radius_centered	0	1e-2	1.0000	1.0000	1.0000	1.0000
+value_radius_centered	13	5e-1	1.0000	1.0000	1.0000	1.0000
+value_radius_centered	13	1e-1	1.0000	1.0000	1.0000	1.0000
+value_radius_centered	13	1e-2	1.0000	1.0000	1.0000	1.0000
+value_radius_centered	27	5e-1	1.0000	1.0000	1.0000	1.0000
+value_radius_centered	27	1e-1	1.0000	1.0000	1.0000	1.0000
+value_radius_centered	27	1e-2	1.0000	1.0000	1.0000	1.0000
+value_radius_suffix	0	5e-1	0.9975	1.0000	0.9975	1.0000
+value_radius_suffix	0	1e-1	1.0000	1.0000	1.0000	1.0000
+value_radius_suffix	0	1e-2	1.0000	1.0000	1.0000	1.0000
+value_radius_suffix	13	5e-1	0.8697	0.9922	0.8697	0.9922
+value_radius_suffix	13	1e-1	0.9999	1.0000	0.9999	1.0000
+value_radius_suffix	13	1e-2	1.0000	1.0000	1.0000	1.0000
+value_radius_suffix	27	5e-1	0.9966	1.0000	0.9966	1.0000
+value_radius_suffix	27	1e-1	1.0000	1.0000	1.0000	1.0000
+value_radius_suffix	27	1e-2	1.0000	1.0000	1.0000	1.0000
+value_radius_uncentered	0	5e-1	1.0000	1.0000	1.0000	1.0000
+value_radius_uncentered	0	1e-1	1.0000	1.0000	1.0000	1.0000
+value_radius_uncentered	0	1e-2	1.0000	1.0000	1.0000	1.0000
+value_radius_uncentered	13	5e-1	1.0000	1.0000	1.0000	1.0000
+value_radius_uncentered	13	1e-1	1.0000	1.0000	1.0000	1.0000
+value_radius_uncentered	13	1e-2	1.0000	1.0000	1.0000	1.0000
+value_radius_uncentered	27	5e-1	1.0000	1.0000	1.0000	1.0000
+value_radius_uncentered	27	1e-1	1.0000	1.0000	1.0000	1.0000
+value_radius_uncentered	27	1e-2	1.0000	1.0000	1.0000	1.0000
+cone_bucket_r1.05_t0.7	all	1e-2	0.9437	0.9727	1.1575	1.1406
+cone_bucket_r1.05_t0.7	all	1e-4	0.9824	0.9902	1.1961	1.1562
+cone_bucket_r1.1_t0.9	all	1e-2	0.7705	0.7812	1.2643	1.2344
+cone_bucket_r1.1_t0.9	all	1e-4	0.9351	0.9531	1.4288	1.3711
+cone_bucket_r1.25_t0.5	all	1e-2	0.9937	1.0000	1.0457	1.0352
+cone_bucket_r1.25_t0.5	all	1e-4	0.9977	1.0000	1.0497	1.0391
+cone_tree_leaf16	all	1e-2	0.9990	1.0000	1.1971	1.1992
+cone_tree_leaf16	all	1e-4	0.9994	1.0000	1.1975	1.1992
+cone_tree_leaf4	all	1e-2	0.9537	0.9531	1.6831	1.6836
+cone_tree_leaf4	all	1e-4	0.9795	0.9844	1.7090	1.7031
+pca_split_m16	all	1e-2	0.9969	1.0000	1.9348	1.8086
+pca_split_m16	all	1e-4	0.9999	1.0000	1.9374	1.9795
+pca_split_m32	all	1e-2	0.9626	0.9922	1.9095	1.6602
+pca_split_m32	all	1e-4	0.9950	1.0000	1.9337	1.9121
+pca_split_m64	all	1e-2	0.7369	0.8359	1.8059	1.5078
+pca_split_m64	all	1e-4	0.9445	0.9844	1.9097	1.5898
+split_dim_m16	all	1e-2	1.0000	1.0000	1.0000	1.0000
+split_dim_m16	all	1e-4	1.0000	1.0000	1.0000	1.0000
+split_dim_m32	all	1e-2	1.0000	1.0000	1.0000	1.0000
+split_dim_m32	all	1e-4	1.0000	1.0000	1.0000	1.0000
+split_dim_m64	all	1e-2	0.9999	1.0000	1.0000	1.0000
+split_dim_m64	all	1e-4	1.0000	1.0000	1.0000	1.0000
+value_radius_centered	all	5e-1	1.0000	1.0000	1.0000	1.0000
+value_radius_centered	all	1e-1	1.0000	1.0000	1.0000	1.0000
+value_radius_centered	all	1e-2	1.0000	1.0000	1.0000	1.0000
+value_radius_suffix	all	5e-1	0.9546	1.0000	0.9546	1.0000
+value_radius_suffix	all	1e-1	1.0000	1.0000	1.0000	1.0000
+value_radius_suffix	all	1e-2	1.0000	1.0000	1.0000	1.0000
+value_radius_uncentered	all	5e-1	1.0000	1.0000	1.0000	1.0000
+value_radius_uncentered	all	1e-1	1.0000	1.0000	1.0000	1.0000
+value_radius_uncentered	all	1e-2	1.0000	1.0000	1.0000	1.0000

@@ -68,3 +68,38 @@ fraction itself stays ≈1 at ε=1e-4. Possible follow-up: reduced rank rotation
 (only `r` leading rows, `r·d` MACs, residual norm bound) — untested here.
 Not measured: real Q/K traces (no trace data in this checkout), real q–key
 covariance sharing, hardware. Logical MACs ≠ physical performance.
+
+## Natural-trace replay (Qwen3-0.6B, A3-E4)
+
+Setup: same frozen slice and trace as the A3-E1/E2/E3 replays (Qwen3-0.6B
+revision `c1899de2`, 16 WikiText-2 validation samples, layers 0/13/27, Q heads
+0/5/10/15, positions 63/127/255/511 → 768 records, 64–512 visible keys,
+`d = 128`, post-QK-norm post-RoPE vectors; ε ∈ {1e-2, 1e-4}). Provenance,
+hashes and the full table: `evidence/a3-certified-softmax/e4-natural-replay-qwen3-d/`.
+Replay: `cargo run --release -p ada-a2-real-v-trace --example a3_natural_replay_d -- QK_TRACE V_TRACE`.
+Certificate soundness held on every checked case of this mechanism (observed
+error ≤ certificate ≤ budget; 0 violations over all 23808 cases of the five
+mechanism families). Logical counts only; no wall-clock, hardware, usefulness or
+novelty claim.
+
+Result (**negative on this slice**). Split points m ∈ {16, 32, 64} after
+rotating by the PCA basis of each record's own visible keys (not a held-out
+basis). Rows completed / n and per-query MACs / dense (includes the `d²` query
+rotation, excludes the prefill rotation), mean over 768 records:
+
+| m | rows (ε = 1e-2) | MACs / dense (ε = 1e-2) | rows (ε = 1e-4) | MACs / dense (ε = 1e-4) |
+|---|---|---|---|---|
+| 16 | 0.997 | 1.935 | 1.000 | 1.937 |
+| 32 | 0.962 | 1.909 | 0.995 | 1.934 |
+| 64 | 0.741 | 1.808 | 0.946 | 1.910 |
+
+Rotation does concentrate energy (m = 64 completes 0.65–0.79 of rows at
+ε = 1e-2 where the unrotated split completes ≈ 1.0), but no cell is below
+1.76 times dense MACs. The `d²` rotation alone is `d/n` of dense (0.25 at n = 512,
+2.0 at n = 64), which dominates for the short contexts of this slice; with much
+longer n it would shrink, but that regime was not measured.
+
+Scope: one small model, 3 layers × 4 heads, n ≤ 512, prefill captures, one
+slice (a second CPU capture of the same inputs gave the same table to ≤ 0.016,
+the largest difference being one value-radius cell at the loosest budget);
+longer contexts, decode steps and other models untested.
