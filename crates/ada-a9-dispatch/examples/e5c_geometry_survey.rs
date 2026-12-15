@@ -77,6 +77,34 @@ fn survey_case(case: &QueryKeyPagedCase, leaf_size: usize, label: String) -> Opt
     })
 }
 
+const USAGE: &str =
+    "usage: e5c_geometry_survey [<trace.adaqk> [alpha=2.0] [page-size=16] [leaf-size=8]]";
+
+/// Parse the optional alpha, page-size and leaf-size arguments that
+/// follow the trace path. A missing argument takes its documented default; a
+/// present but malformed argument is an error rather than a silent default.
+fn parse_optional_settings(rest: &[String]) -> Result<(f64, usize, usize), String> {
+    let alpha: f64 = match rest.first() {
+        Some(v) => v
+            .parse()
+            .map_err(|_| format!("invalid alpha {v:?}; {USAGE}"))?,
+        None => 2.0,
+    };
+    let page_size: usize = match rest.get(1) {
+        Some(v) => v
+            .parse()
+            .map_err(|_| format!("invalid page-size {v:?}; {USAGE}"))?,
+        None => 16,
+    };
+    let leaf_size: usize = match rest.get(2) {
+        Some(v) => v
+            .parse()
+            .map_err(|_| format!("invalid leaf-size {v:?}; {USAGE}"))?,
+        None => 8,
+    };
+    Ok((alpha, page_size, leaf_size))
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = env::args().skip(1).collect();
     println!("survey=ada_a5_e5c_geometry_ablation");
@@ -84,28 +112,34 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "label,key_count,tokens_pruned_legacy,tokens_pruned_v2,total,legacy_exact,v2_exact,v2_gain"
     );
 
+    if args.len() > 4 {
+        return Err(USAGE.into());
+    }
     let rows: Vec<SurveyRow> = if let Some(trace_path) = args.first() {
-        let alpha: f64 = args.get(1).map_or(2.0, |v| v.parse().unwrap_or(2.0));
-        let page_size: usize = args.get(2).map_or(16, |v| v.parse().unwrap_or(16));
-        let leaf_size: usize = args.get(3).map_or(8, |v| v.parse().unwrap_or(8));
+        let (alpha, page_size, leaf_size) = parse_optional_settings(&args[1..])?;
 
         let corpus = ada_a5_real_qk_trace::read_trace_file(trace_path)?;
-        corpus
-            .records()
-            .iter()
-            .enumerate()
-            .filter_map(|(index, record)| {
-                let case = record.to_query_key_case(page_size, alpha).ok()?;
-                survey_case(
-                    &case,
-                    leaf_size,
-                    format!("natural-{index}-a{alpha}-p{page_size}-l{leaf_size}"),
-                )
-            })
-            .collect()
+        // Every record must be surveyed. Skipping a record that fails to
+        // convert or whose controller fails would let the exactness gate pass
+        // on a subset, or on no record at all.
+        let mut surveyed = Vec::with_capacity(corpus.len());
+        for (index, record) in corpus.records().iter().enumerate() {
+            let label = format!("natural-{index}-a{alpha}-p{page_size}-l{leaf_size}");
+            let case = record
+                .to_query_key_case(page_size, alpha)
+                .map_err(|e| format!("{label}: cannot build case: {e:?}"))?;
+            let row = survey_case(&case, leaf_size, label.clone())
+                .ok_or_else(|| format!("{label}: geometry survey failed"))?;
+            surveyed.push(row);
+        }
+        surveyed
     } else {
         synthetic_grid()
     };
+
+    if rows.is_empty() {
+        return Err("geometry survey produced no rows; the exactness gate checked nothing".into());
+    }
 
     let mut total_legacy = 0_usize;
     let mut total_v2 = 0_usize;
@@ -167,15 +201,51 @@ fn synthetic_grid() -> Vec<SurveyRow> {
                     alpha,
                     score_scale: 2.0_f64.sqrt().recip(),
                 };
-                if let Some(row) = survey_case(
-                    &case,
-                    8,
-                    format!("synthetic-n{key_count}-a{alpha}-p{page_size}"),
-                ) {
-                    rows.push(row);
-                }
+                let label = format!("synthetic-n{key_count}-a{alpha}-p{page_size}");
+                let row = survey_case(&case, 8, label.clone())
+                    .unwrap_or_else(|| panic!("synthetic survey failed: {label}"));
+                rows.push(row);
             }
         }
     }
     rows
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_optional_settings;
+
+    fn args(values: &[&str]) -> Vec<String> {
+        values.iter().map(|v| (*v).to_string()).collect()
+    }
+
+    #[test]
+    fn missing_optional_arguments_take_documented_defaults() {
+        assert_eq!(parse_optional_settings(&[]).unwrap(), (2.0, 16, 8));
+        assert_eq!(
+            parse_optional_settings(&args(&["1.5"])).unwrap(),
+            (1.5, 16, 8)
+        );
+        assert_eq!(
+            parse_optional_settings(&args(&["1.5", "32"])).unwrap(),
+            (1.5, 32, 8)
+        );
+        assert_eq!(
+            parse_optional_settings(&args(&["2.0", "32", "4"])).unwrap(),
+            (2.0, 32, 4)
+        );
+    }
+
+    #[test]
+    fn malformed_optional_arguments_are_rejected_not_defaulted() {
+        for bad in [
+            args(&["abc"]),
+            args(&["2.0", "x"]),
+            args(&["2.0", "16", "-1"]),
+            args(&["2.0", "16", "eight"]),
+            args(&[""]),
+        ] {
+            assert!(parse_optional_settings(&bad).is_err(), "{bad:?}");
+        }
+    }
 }

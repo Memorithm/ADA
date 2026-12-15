@@ -17,19 +17,42 @@ use std::collections::BTreeMap;
 use std::env;
 use std::error::Error;
 
+const USAGE: &str =
+    "usage: e4_dispatch_replay <trace.adaqk> [alpha=2.0] [page-size=16] [leaf-size=8]";
+
+/// Parse the optional alpha, page-size and leaf-size arguments that
+/// follow the trace path. A missing argument takes its documented default; a
+/// present but malformed argument is an error rather than a silent default.
+fn parse_optional_settings(rest: &[String]) -> Result<(f64, usize, usize), String> {
+    let alpha: f64 = match rest.first() {
+        Some(v) => v
+            .parse()
+            .map_err(|_| format!("invalid alpha {v:?}; {USAGE}"))?,
+        None => 2.0,
+    };
+    let page_size: usize = match rest.get(1) {
+        Some(v) => v
+            .parse()
+            .map_err(|_| format!("invalid page-size {v:?}; {USAGE}"))?,
+        None => 16,
+    };
+    let leaf_size: usize = match rest.get(2) {
+        Some(v) => v
+            .parse()
+            .map_err(|_| format!("invalid leaf-size {v:?}; {USAGE}"))?,
+        None => 8,
+    };
+    Ok((alpha, page_size, leaf_size))
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<String> = env::args().skip(1).collect();
-    let [trace_path, alpha, page_size, leaf_size] = args.as_slice() else {
-        return Err(
-            "usage: e4_dispatch_replay <trace.adaqk> [alpha=2.0] [page-size=16] [leaf-size=8]"
-                .to_string()
-                .into(),
-        );
-    };
-
-    let alpha: f64 = alpha.parse().unwrap_or(2.0);
-    let page_size: usize = page_size.parse().unwrap_or(16);
-    let leaf_size: usize = leaf_size.parse().unwrap_or(8);
+    // The documented arguments after the trace path are optional.
+    if args.is_empty() || args.len() > 4 {
+        return Err(USAGE.to_string().into());
+    }
+    let trace_path = &args[0];
+    let (alpha, page_size, leaf_size) = parse_optional_settings(&args[1..])?;
 
     let corpus = read_trace_file(trace_path)?;
     println!(
@@ -53,6 +76,15 @@ fn main() -> Result<(), Box<dyn Error>> {
         let dense_scores = dense_qk_scores(&case)?;
         let dense = ada_a4_entmax_bnb::dense_entmax(&dense_scores, alpha)?;
 
+        // zip would silently truncate a length mismatch, so check it first.
+        if outcome.distribution.probabilities.len() != dense.probabilities.len() {
+            return Err(format!(
+                "record {index}: dispatched distribution has {} probabilities, dense oracle has {}",
+                outcome.distribution.probabilities.len(),
+                dense.probabilities.len()
+            )
+            .into());
+        }
         for (&selected, &reference) in outcome
             .distribution
             .probabilities
@@ -98,4 +130,43 @@ impl DispatchOutcomeLike for DispatchOutcome {
 
 trait DispatchOutcomeLike {
     fn plan_name(&self) -> &'static str;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_optional_settings;
+
+    fn args(values: &[&str]) -> Vec<String> {
+        values.iter().map(|v| (*v).to_string()).collect()
+    }
+
+    #[test]
+    fn missing_optional_arguments_take_documented_defaults() {
+        assert_eq!(parse_optional_settings(&[]).unwrap(), (2.0, 16, 8));
+        assert_eq!(
+            parse_optional_settings(&args(&["1.5"])).unwrap(),
+            (1.5, 16, 8)
+        );
+        assert_eq!(
+            parse_optional_settings(&args(&["1.5", "32"])).unwrap(),
+            (1.5, 32, 8)
+        );
+        assert_eq!(
+            parse_optional_settings(&args(&["2.0", "32", "4"])).unwrap(),
+            (2.0, 32, 4)
+        );
+    }
+
+    #[test]
+    fn malformed_optional_arguments_are_rejected_not_defaulted() {
+        for bad in [
+            args(&["abc"]),
+            args(&["2.0", "x"]),
+            args(&["2.0", "16", "-1"]),
+            args(&["2.0", "16", "eight"]),
+            args(&[""]),
+        ] {
+            assert!(parse_optional_settings(&bad).is_err(), "{bad:?}");
+        }
+    }
 }
