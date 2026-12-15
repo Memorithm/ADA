@@ -309,3 +309,371 @@ fn decoder_rejects_nonfinite_bit_pattern_and_noncanonical_trailing_field() {
     trailing.push_str("extra=1\n");
     assert!(ReplayReferenceInput::from_canonical_text(&trailing).is_err());
 }
+
+/// Re-encode a graduation bundle after editing its first retained qualification
+/// case and recomputing that fixture's retained fingerprint, as a forger who
+/// controls the artifact bytes (but not the evaluator) would.
+fn forge_first_case(
+    bundle: &FlatGraduationBundle,
+    edit: impl Fn(&[String]) -> Vec<String>,
+) -> String {
+    let fixture = &bundle.oracle_fixtures()[0];
+    let case_lines: Vec<String> = fixture
+        .canonical_text()
+        .lines()
+        .map(str::to_owned)
+        .collect();
+    let mut forged_case = edit(&case_lines).join("\n");
+    forged_case.push('\n');
+    let rebuilt =
+        ada_cegis::Fixture::new(fixture.id().to_owned(), forged_case.clone(), ()).unwrap();
+    let fingerprint = rebuilt.fingerprint();
+    let new_fingerprint = format!(
+        "{:016x}-{:016x}-{:016x}",
+        fingerprint.primary(),
+        fingerprint.secondary(),
+        fingerprint.length()
+    );
+    let mut out = String::new();
+    for line in bundle.to_canonical_text().lines() {
+        if line.starts_with("oracle_fixture_0_fingerprint=") {
+            out.push_str("oracle_fixture_0_fingerprint=");
+            out.push_str(&new_fingerprint);
+            out.push('\n');
+        } else if line.starts_with("oracle_fixture_0_text=") {
+            out.push_str("oracle_fixture_0_text=");
+            out.push_str(&hex_text(&forged_case));
+            out.push('\n');
+        } else {
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    out
+}
+
+fn hex_text(value: &str) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::new();
+    for byte in value.bytes() {
+        out.push(char::from(HEX[usize::from(byte >> 4)]));
+        out.push(char::from(HEX[usize::from(byte & 0x0f)]));
+    }
+    out
+}
+
+fn replace_case_field(lines: &[String], key: &str, value: &str) -> Vec<String> {
+    let prefix = format!("{key}=");
+    assert!(lines.iter().any(|line| line.starts_with(&prefix)));
+    lines
+        .iter()
+        .map(|line| {
+            if line.starts_with(&prefix) {
+                format!("{prefix}{value}")
+            } else {
+                line.clone()
+            }
+        })
+        .collect()
+}
+
+fn bits(value: f64) -> String {
+    format!("{:016x}", value.to_bits())
+}
+
+fn forged_bundle(
+    bundle: &FlatGraduationBundle,
+    edit: impl Fn(&[String]) -> Vec<String>,
+) -> FlatGraduationBundle {
+    FlatGraduationBundle::from_canonical_text(&forge_first_case(bundle, edit)).unwrap()
+}
+
+#[test]
+fn forged_expected_output_with_valid_fingerprint_fails_replay_verification() {
+    let result = replayable_cegis();
+    let bundle = graduation(&result);
+    let forged = forged_bundle(&bundle, |lines| {
+        replace_case_field(lines, "expected_bits", &bits(4.0))
+    });
+    // Retained fingerprints are self-consistent, so only replay can notice.
+    assert!(decode_graduation_fixtures(&forged).is_ok());
+    let error = verify_ada_reference_replay(&forged).unwrap_err();
+    assert_eq!(
+        error,
+        ReplayError::OracleReplayMismatch {
+            fixture_id: "equal-score-control".into(),
+            max_abs_error_bits: 1.0_f64.to_bits(),
+            tolerance_bits: 0.0_f64.to_bits(),
+        }
+    );
+    assert_eq!(
+        error.to_string(),
+        "fixture equal-score-control replay failed: max_abs_error_bits=3ff0000000000000;tolerance_bits=0000000000000000"
+    );
+}
+
+#[test]
+fn replay_tolerance_boundary_is_inclusive_and_exact() {
+    let result = replayable_cegis();
+    let bundle = graduation(&result);
+    let edit = |tolerance: f64| {
+        move |lines: &[String]| {
+            let lines = replace_case_field(lines, "expected_bits", &bits(4.0));
+            replace_case_field(&lines, "max_abs_tolerance_bits", &bits(tolerance))
+        }
+    };
+    let at_boundary = forged_bundle(&bundle, edit(1.0));
+    let report = verify_ada_reference_replay(&at_boundary).unwrap();
+    assert_eq!(report.fixture_count(), 1);
+    assert_eq!(report.worst_max_abs_error().to_bits(), 1.0_f64.to_bits());
+
+    let just_below = f64::from_bits(1.0_f64.to_bits() - 1);
+    let below = forged_bundle(&bundle, edit(just_below));
+    assert!(matches!(
+        verify_ada_reference_replay(&below),
+        Err(ReplayError::OracleReplayMismatch { .. })
+    ));
+}
+
+#[test]
+fn forged_nonfinite_expected_output_or_bad_tolerance_never_verifies() {
+    let result = replayable_cegis();
+    let bundle = graduation(&result);
+    for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        let forged = forged_bundle(&bundle, |lines| {
+            replace_case_field(lines, "expected_bits", &bits(value))
+        });
+        assert!(matches!(
+            verify_ada_reference_replay(&forged),
+            Err(ReplayError::Qualification(_))
+        ));
+    }
+    for value in [f64::NAN, f64::INFINITY, -1.0, -0.5] {
+        let forged = forged_bundle(&bundle, |lines| {
+            replace_case_field(lines, "max_abs_tolerance_bits", &bits(value))
+        });
+        assert!(matches!(
+            verify_ada_reference_replay(&forged),
+            Err(ReplayError::MalformedCanonical(_))
+        ));
+    }
+}
+
+#[test]
+fn forged_case_structure_is_rejected_by_replay_decoding() {
+    let result = replayable_cegis();
+    let bundle = graduation(&result);
+    let original_case = bundle.oracle_fixtures()[0].canonical_text().to_owned();
+    let base: Vec<String> = original_case.lines().map(str::to_owned).collect();
+    let input_hex = original_case
+        .lines()
+        .find_map(|line| line.strip_prefix("input="))
+        .unwrap()
+        .to_owned();
+
+    let cases: Vec<(&str, Vec<String>)> = vec![
+        (
+            "shape disagrees with exact input",
+            replace_case_field(&base, "shape", "1:2:1:2"),
+        ),
+        (
+            "shape has extra component",
+            replace_case_field(&base, "shape", "1:2:1:1:1"),
+        ),
+        (
+            "shape missing component",
+            replace_case_field(&base, "shape", "1:2:1"),
+        ),
+        (
+            "expected vector too short",
+            replace_case_field(&base, "expected_bits", ""),
+        ),
+        (
+            "expected vector too long",
+            replace_case_field(
+                &base,
+                "expected_bits",
+                &format!("{},{}", bits(3.0), bits(3.0)),
+            ),
+        ),
+        (
+            "expected bits not 16 digits",
+            replace_case_field(&base, "expected_bits", "4008"),
+        ),
+        (
+            "expected bits uppercase",
+            replace_case_field(&base, "expected_bits", "400800000000000A"),
+        ),
+        (
+            "input hex is not lowercase",
+            replace_case_field(&base, "input", &input_hex.to_uppercase()),
+        ),
+        (
+            "input hex has odd length",
+            replace_case_field(&base, "input", &input_hex[1..]),
+        ),
+        (
+            "input is not an ADA reference input",
+            replace_case_field(&base, "input", &hex_text("opaque")),
+        ),
+    ];
+    let stride = if cfg!(miri) { 4 } else { 1 };
+    for (label, lines) in cases.into_iter().step_by(stride) {
+        let text = forge_first_case(&bundle, |_| lines.clone());
+        match FlatGraduationBundle::from_canonical_text(&text) {
+            // The graduation decoder may already refuse it; otherwise replay must.
+            Err(_) => {}
+            Ok(forged) => assert!(
+                decode_graduation_fixtures(&forged).is_err()
+                    && verify_ada_reference_replay(&forged).is_err(),
+                "forged case accepted: {label}"
+            ),
+        }
+    }
+
+    // Structural forgeries of the case envelope itself.
+    let envelopes: Vec<(&str, Vec<String>)> = vec![
+        ("unsupported header", {
+            let mut lines = base.clone();
+            lines[0] = "ADA-QUALIFICATION-CASE-V9".into();
+            lines
+        }),
+        ("trailing field", {
+            let mut lines = base.clone();
+            lines.push("extra=1".into());
+            lines
+        }),
+        ("missing tolerance", base[..base.len() - 1].to_vec()),
+        ("swapped shape/input", {
+            let mut lines = base.clone();
+            lines.swap(2, 3);
+            lines
+        }),
+    ];
+    for (label, lines) in envelopes.into_iter().step_by(stride) {
+        let text = forge_first_case(&bundle, |_| lines.clone());
+        match FlatGraduationBundle::from_canonical_text(&text) {
+            Err(_) => {}
+            Ok(forged) => assert!(
+                decode_graduation_fixtures(&forged).is_err(),
+                "forged envelope accepted: {label}"
+            ),
+        }
+    }
+}
+
+#[test]
+fn replay_error_messages_name_the_failure() {
+    let cases = [
+        (
+            ReplayError::ReferenceInput("r".into()),
+            "reference-input error: r",
+        ),
+        (
+            ReplayError::Qualification("q".into()),
+            "qualification error: q",
+        ),
+        (ReplayError::Fixture("f".into()), "fixture error: f"),
+        (
+            ReplayError::MalformedCanonical("m".into()),
+            "malformed replay artifact: m",
+        ),
+        (
+            ReplayError::WorkloadMismatch,
+            "replay fixture workload mismatch",
+        ),
+        (ReplayError::ShapeMismatch, "replay fixture shape mismatch"),
+        (
+            ReplayError::FixtureFingerprintMismatch,
+            "replay fixture does not reproduce retained CEGIS identity",
+        ),
+        (
+            ReplayError::NonReplayableFixture,
+            "qualification input is opaque and not ADA-REFERENCE-INPUT-V1",
+        ),
+    ];
+    for (error, message) in cases {
+        assert_eq!(error.to_string(), message);
+    }
+}
+
+/// Every single-edit mutation of a valid exact reference input is rejected.
+#[test]
+fn reference_input_decoder_rejects_every_single_edit_mutation() {
+    let original = ReplayReferenceInput::new(ReferenceInputSpec {
+        query_count: 2,
+        key_count: 2,
+        q_dimension: 2,
+        value_dimension: 1,
+        queries: vec![-0.0, f64::from_bits(1), 1.5, -2.0],
+        keys: vec![3.0, -4.0, 5.0, 6.0],
+        values: vec![7.0, -8.0],
+        external_mask: Some(vec![true, false, false, true]),
+    })
+    .unwrap();
+    let text = original.to_canonical_text();
+    let lines: Vec<String> = text.lines().map(str::to_owned).collect();
+    let join = |lines: &[String]| {
+        let mut joined = lines.join("\n");
+        joined.push('\n');
+        joined
+    };
+    let mut mutants: Vec<(String, String)> = Vec::new();
+    for (index, line) in lines.iter().enumerate() {
+        let (key, value) = line.split_once('=').unwrap_or((line.as_str(), ""));
+        let edit = |replacement: Option<String>| {
+            let mut edited = lines.clone();
+            match replacement {
+                Some(new_line) => edited[index] = new_line,
+                None => {
+                    edited.remove(index);
+                }
+            }
+            join(&edited)
+        };
+        mutants.push((format!("delete {key}"), edit(None)));
+        mutants.push((format!("empty {key}"), edit(Some(format!("{key}=")))));
+        mutants.push((format!("append {key}"), edit(Some(format!("{line}0")))));
+        mutants.push((format!("rename {key}"), edit(Some(format!("x{line}")))));
+        mutants.push((format!("equals {key}"), edit(Some(format!("{line}=")))));
+        if !value.is_empty() {
+            mutants.push((
+                format!("drop first {key}"),
+                edit(Some(format!("{key}={}", &value[1..]))),
+            ));
+            mutants.push((
+                format!("drop last {key}"),
+                edit(Some(format!("{key}={}", &value[..value.len() - 1]))),
+            ));
+            for replacement in ["+", " ", "G", "-", "A"] {
+                let mut edited = value.to_owned();
+                edited.replace_range(0..1, replacement);
+                mutants.push((
+                    format!("first char {replacement:?} in {key}"),
+                    edit(Some(format!("{key}={edited}"))),
+                ));
+            }
+        }
+        let mut duplicated = lines.clone();
+        duplicated.insert(index, line.clone());
+        mutants.push((format!("duplicate {key}"), join(&duplicated)));
+    }
+    mutants.push(("no final newline".into(), text.trim_end().to_owned()));
+    mutants.push(("CRLF".into(), text.replace('\n', "\r\n")));
+    mutants.push(("trailing field".into(), format!("{text}extra=1\n")));
+    mutants.push(("blank line".into(), format!("{text}\n")));
+    for cut in (0..text.len()).step_by(if cfg!(miri) { 11 } else { 1 }) {
+        mutants.push((format!("truncate {cut}"), text[..cut].to_owned()));
+    }
+    let mut accepted = Vec::new();
+    let stride = if cfg!(miri) { 5 } else { 1 };
+    for (label, mutant) in mutants.into_iter().step_by(stride) {
+        if mutant == text {
+            continue;
+        }
+        if ReplayReferenceInput::from_canonical_text(&mutant).is_ok() {
+            accepted.push(label);
+        }
+    }
+    assert!(accepted.is_empty(), "accepted mutants: {accepted:?}");
+}

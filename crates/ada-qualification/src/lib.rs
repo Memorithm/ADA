@@ -809,4 +809,307 @@ mod tests {
                 .contains("expected_bits=4008000000000000")
         );
     }
+
+    fn case_with(
+        workload: WorkloadContract,
+        input: ReferenceInput,
+        text: &str,
+        expected: Vec<f64>,
+        tolerance: f64,
+    ) -> Result<SemanticWorkloadCase, QualificationError> {
+        SemanticWorkloadCase::new(workload, input, text, expected, tolerance)
+    }
+
+    #[test]
+    fn case_constructor_rejects_every_invalid_case_field() {
+        let ok = || {
+            case_with(
+                workload(MaskKind::None),
+                reference_input(),
+                "input",
+                vec![3.0],
+                0.0,
+            )
+        };
+        assert!(ok().is_ok());
+        let invalid =
+            |result: Result<SemanticWorkloadCase, QualificationError>, field: &str| match result {
+                Err(QualificationError::InvalidCase(actual)) => assert_eq!(actual, field),
+                other => panic!("expected InvalidCase({field}), got {other:?}"),
+            };
+        for text in ["", "has\rcr"] {
+            invalid(
+                case_with(
+                    workload(MaskKind::None),
+                    reference_input(),
+                    text,
+                    vec![3.0],
+                    0.0,
+                ),
+                "input_canonical_text",
+            );
+        }
+        invalid(
+            case_with(
+                workload(MaskKind::None),
+                reference_input(),
+                &"x".repeat(MAX_INPUT_CANONICAL_TEXT_BYTES + 1),
+                vec![3.0],
+                0.0,
+            ),
+            "input_canonical_text",
+        );
+        for tolerance in [f64::NAN, f64::INFINITY, -1.0, -f64::MIN_POSITIVE] {
+            invalid(
+                case_with(
+                    workload(MaskKind::None),
+                    reference_input(),
+                    "input",
+                    vec![3.0],
+                    tolerance,
+                ),
+                "max_abs_tolerance",
+            );
+        }
+        // Negative zero is a valid, zero tolerance.
+        assert!(
+            case_with(
+                workload(MaskKind::None),
+                reference_input(),
+                "input",
+                vec![3.0],
+                -0.0
+            )
+            .is_ok()
+        );
+        for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            invalid(
+                case_with(
+                    workload(MaskKind::None),
+                    reference_input(),
+                    "input",
+                    vec![value],
+                    0.0,
+                ),
+                "expected_output_finite",
+            );
+        }
+        invalid(
+            case_with(
+                workload(MaskKind::None),
+                reference_input(),
+                "input",
+                vec![3.0; MAX_EXPECTED_OUTPUT_VALUES + 1],
+                0.0,
+            ),
+            "expected_output_limit",
+        );
+        for expected in [vec![], vec![3.0, 3.0]] {
+            invalid(
+                case_with(
+                    workload(MaskKind::None),
+                    reference_input(),
+                    "input",
+                    expected,
+                    0.0,
+                ),
+                "expected_output_shape",
+            );
+        }
+    }
+
+    #[test]
+    fn case_constructor_rejects_input_geometry_that_disagrees_with_workload() {
+        let make_input =
+            |queries: usize, keys: usize, q_dimension: usize, value_dimension: usize| {
+                ReferenceInput::new(ReferenceInputSpec {
+                    query_count: queries,
+                    key_count: keys,
+                    q_dimension,
+                    value_dimension,
+                    queries: vec![0.0; queries * q_dimension],
+                    keys: vec![1.0; keys * q_dimension],
+                    values: vec![2.0; keys * value_dimension],
+                    external_mask: None,
+                })
+                .unwrap()
+            };
+        let cases = [
+            (make_input(2, 2, 1, 1), 2, "sequence_geometry"),
+            (make_input(1, 3, 1, 1), 1, "sequence_geometry"),
+            (make_input(1, 2, 2, 1), 1, "qk_dimension"),
+            (make_input(1, 2, 1, 2), 2, "value_dimension"),
+        ];
+        for (input, output_len, field) in cases {
+            assert_eq!(
+                SemanticWorkloadCase::new(
+                    workload(MaskKind::None),
+                    input,
+                    "input",
+                    vec![0.0; output_len],
+                    0.0
+                ),
+                Err(QualificationError::InvalidCase(field))
+            );
+        }
+        let multi_head = AttentionGeometry::new(GeometrySpec {
+            sequence_lengths: SequenceLengths::uniform(1, 1, 2).unwrap(),
+            query_heads: 2,
+            kv_heads: 2,
+            qk_dimension: Some(1),
+            value_dimension: 1,
+            topology: AttentionTopology::CrossAttention,
+            head_grouping: HeadGrouping::MultiHead,
+        })
+        .unwrap();
+        let multi_head = WorkloadContract::new(multi_head, WorkloadOptions::default()).unwrap();
+        assert!(matches!(
+            SemanticWorkloadCase::new(multi_head, reference_input(), "input", vec![3.0], 0.0),
+            Err(QualificationError::InvalidCase(_))
+        ));
+        let batched = AttentionGeometry::new(GeometrySpec {
+            sequence_lengths: SequenceLengths::uniform(2, 1, 2).unwrap(),
+            query_heads: 1,
+            kv_heads: 1,
+            qk_dimension: Some(1),
+            value_dimension: 1,
+            topology: AttentionTopology::CrossAttention,
+            head_grouping: HeadGrouping::MultiHead,
+        })
+        .unwrap();
+        let batched = WorkloadContract::new(batched, WorkloadOptions::default()).unwrap();
+        assert!(matches!(
+            SemanticWorkloadCase::new(batched, reference_input(), "input", vec![3.0], 0.0),
+            Err(QualificationError::InvalidCase(_))
+        ));
+    }
+
+    #[test]
+    fn oracle_tolerance_boundary_is_inclusive_and_reports_exact_bits() {
+        let softmax = survivor_qualification(&run())
+            .candidate()
+            .candidate()
+            .clone();
+        let outcome = |expected: f64, tolerance: f64| {
+            let fixture = case_with(
+                workload(MaskKind::None),
+                reference_input(),
+                "input",
+                vec![expected],
+                tolerance,
+            )
+            .unwrap()
+            .into_fixture("boundary")
+            .unwrap();
+            SemanticWorkloadOracle.compare(&softmax, &fixture).unwrap()
+        };
+        assert!(matches!(outcome(3.0, 0.0), OracleOutcome::Pass));
+        assert!(matches!(outcome(4.0, 1.0), OracleOutcome::Pass));
+        let just_below = f64::from_bits(1.0_f64.to_bits() - 1);
+        match outcome(4.0, just_below) {
+            OracleOutcome::Falsified { reason } => assert_eq!(
+                reason,
+                format!(
+                    "max_abs_output_error_bits={:016x};tolerance_bits={:016x}",
+                    1.0_f64.to_bits(),
+                    just_below.to_bits()
+                )
+            ),
+            OracleOutcome::Pass => panic!("error above tolerance must falsify"),
+        }
+    }
+
+    #[test]
+    fn oracle_falsifies_candidate_that_does_not_match_the_case_workload() {
+        let softmax = survivor_qualification(&run())
+            .candidate()
+            .candidate()
+            .clone();
+        let fixture = case_with(
+            workload(MaskKind::Causal),
+            reference_input(),
+            "input",
+            vec![3.0],
+            0.0,
+        )
+        .map(|case| case.into_fixture("causal"));
+        let fixture = fixture.expect("case").expect("fixture");
+        let outcome = SemanticWorkloadOracle.compare(&softmax, &fixture);
+        match outcome {
+            Ok(OracleOutcome::Falsified { reason }) => {
+                assert!(reason.starts_with("workload contract mismatch"), "{reason}");
+            }
+            other => panic!("unmasked candidate must be falsified on a causal case: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn evidence_attachment_rejects_every_binding_violation() {
+        let result = run();
+        let qualification = survivor_qualification(&result);
+        let semantic = qualification
+            .candidate()
+            .candidate()
+            .descriptor()
+            .id()
+            .clone();
+        let fingerprint = qualification.workload_fingerprint();
+        assert_eq!(
+            qualification
+                .clone()
+                .attach_evidence(Vec::new())
+                .unwrap_err(),
+            QualificationError::MissingEvidence
+        );
+        let other_semantic =
+            SemanticId::new(SemanticFamily::StandardSoftmax, "someone-else", 1).unwrap();
+        assert_eq!(
+            qualification
+                .clone()
+                .attach_evidence(vec![evidence_for(other_semantic, fingerprint)])
+                .unwrap_err(),
+            QualificationError::EvidenceSemanticMismatch
+        );
+        let other_workload =
+            EvidenceWorkloadFingerprint::from_workload(&workload(MaskKind::Causal));
+        assert_ne!(other_workload, fingerprint);
+        assert_eq!(
+            qualification
+                .clone()
+                .attach_evidence(vec![evidence_for(semantic.clone(), other_workload)])
+                .unwrap_err(),
+            QualificationError::EvidenceWorkloadMismatch
+        );
+        let record = evidence_for(semantic, fingerprint);
+        assert_eq!(
+            qualification
+                .clone()
+                .attach_evidence(vec![record.clone(), record.clone()])
+                .unwrap_err(),
+            QualificationError::DuplicateEvidence
+        );
+        assert!(qualification.attach_evidence(vec![record]).is_ok());
+    }
+
+    #[test]
+    fn qualification_error_messages_are_distinct_and_nonempty() {
+        let errors = [
+            QualificationError::InvalidWorkload("w".into()),
+            QualificationError::InvalidCase("c"),
+            QualificationError::UnsupportedWorkload("u".into()),
+            QualificationError::InvalidFixture("f".into()),
+            QualificationError::CandidateNotFound,
+            QualificationError::CandidateFalsified,
+            QualificationError::WorkloadNotEvaluated,
+            QualificationError::SurvivorWorkloadMismatch("s".into()),
+            QualificationError::EvidenceSemanticMismatch,
+            QualificationError::EvidenceWorkloadMismatch,
+            QualificationError::DuplicateEvidence,
+            QualificationError::MissingEvidence,
+            QualificationError::InvalidEvidenceReference("r".into()),
+        ];
+        let messages: BTreeSet<String> = errors.iter().map(ToString::to_string).collect();
+        assert_eq!(messages.len(), errors.len());
+        assert!(messages.iter().all(|message| !message.is_empty()));
+    }
 }
