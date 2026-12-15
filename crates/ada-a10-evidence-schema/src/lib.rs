@@ -131,9 +131,12 @@ impl EvidenceRecord {
         if self.sha256_evidence.len() != 64 || !is_lower_hex(&self.sha256_evidence) {
             return Err("sha256_evidence must be exactly 64 lowercase hex characters");
         }
-        for (name, value) in &self.metrics {
+        for (index, (name, value)) in self.metrics.iter().enumerate() {
             if name.trim() != name || name.is_empty() {
                 return Err("metric names must be non-empty without surrounding whitespace");
+            }
+            if self.metrics[..index].iter().any(|(seen, _)| seen == name) {
+                return Err("metric names must be unique");
             }
             if !value.is_finite() {
                 return Err("metric values must be finite");
@@ -237,5 +240,17 @@ mod tests {
             record.timestamp_utc = good.into();
             assert_eq!(record.validate(), Ok(()), "{good} must be accepted");
         }
+    }
+
+    #[test]
+    fn duplicate_metric_names_are_rejected_by_record_validation() {
+        let mut record = golden();
+        record.metrics.push(("speedup_ppm_min".into(), 9.9));
+        assert_eq!(record.validate(), Err("metric names must be unique"));
+
+        // Distinct names, including a case variant, remain accepted.
+        let mut record = golden();
+        record.metrics.push(("Speedup_ppm_min".into(), 9.9));
+        assert_eq!(record.validate(), Ok(()));
     }
 }
