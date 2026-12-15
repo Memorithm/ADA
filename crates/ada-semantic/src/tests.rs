@@ -379,3 +379,81 @@ fn semantic_identity_is_separate_from_implementation_details_and_workload_limits
         Err(SemanticIrError::UnsupportedWorkload(_))
     ));
 }
+
+#[test]
+fn canonical_codec_rejects_non_canonical_spellings() {
+    let program = SemanticProgram::signed_difference(
+        semantic_id(SemanticFamily::DifferentialSigned, "signed.codec"),
+        MaskRule::External {
+            identity: "external-mask-v1".into(),
+        },
+        SelectionRule::TopK { k: 2 },
+        0.125,
+        1.0,
+        0.5,
+    )
+    .unwrap();
+    let text = program.to_canonical_text();
+    assert_eq!(
+        SemanticProgram::from_canonical_text(&text).unwrap(),
+        program
+    );
+
+    let mut lines: Vec<&str> = text.lines().collect();
+    lines.swap(1, 2);
+    let reordered = lines.join(
+        "
+",
+    ) + "
+";
+    let variants = [
+        reordered,
+        text.replacen("ADA-SEMANTIC-V1", "ADA-SEMANTIC-V01", 1),
+        text.replacen(
+            "
+semantic_revision=1
+",
+            "
+semantic_revision=01
+",
+            1,
+        ),
+        text.replacen(
+            "
+semantic_revision=1
+",
+            "
+semantic_revision=+1
+",
+            1,
+        ),
+        text.replacen(
+            "
+selection_value=2
+",
+            "
+selection_value=02
+",
+            1,
+        ),
+        text.replacen(
+            "
+selection_value=2
+",
+            "
+selection_value=+2
+",
+            1,
+        ),
+    ];
+    for variant in variants {
+        assert_ne!(variant, text);
+        assert_eq!(
+            SemanticProgram::from_canonical_text(&variant),
+            Err(SemanticIrError::MalformedCanonicalText(
+                "text is not in canonical form".into()
+            )),
+            "{variant}"
+        );
+    }
+}
