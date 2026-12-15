@@ -153,3 +153,13 @@ Compared with first-order block-sparse (A3-E3, same table in
 `ADA3_CERTIFIED_BLOCK_SPARSE_SOFTMAX.md`), the two-statistic bound keeps fewer tokens
 at every block size and ε = 1e-2 (e.g. 0.684 vs 0.735 at B = 8), but its extra
 per-block `exp`s raise the `exp` count above first-order and, at B = 8, above 1.
+
+### Deterministic re-run (A3-E6)
+
+The numbers above come from the multithreaded, non-bit-exact capture (Q/K trace `f7d05dc4...`). A3-E6 re-ran the same example on a deterministic single-thread capture taken in one pass (Q/K `7c23b20d...`, byte-identical over three captures; see `evidence/a3-certified-softmax/e6-deterministic-prefill-qwen3-f/`). Mean over the 768 records, layer "all"; the old column is the one quoted above. The verdict is unchanged; the largest change in this table is 0.0052. 0 soundness violations on the new trace.
+
+| variant | eps | rows read (old -> new) | cost (old -> new) |
+|---|---|---|---|
+| two_stat_b16 | 1e-2 | 0.7854 -> 0.7828 | 0.9729 -> 0.9703 |
+| two_stat_b32 | 1e-2 | 0.8753 -> 0.8728 | 0.9691 -> 0.9666 |
+| two_stat_b8 | 1e-2 | 0.6841 -> 0.6789 | 1.0591 -> 1.0539 |

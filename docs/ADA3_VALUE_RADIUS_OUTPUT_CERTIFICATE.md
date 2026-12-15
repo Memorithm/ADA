@@ -105,3 +105,21 @@ Scope: one small model, 3 layers × 4 heads, n ≤ 512, prefill captures, one
 slice (a second CPU capture of the same inputs gave the same table to ≤ 0.016,
 the largest difference being one value-radius cell at the loosest budget);
 longer contexts, decode steps and other models untested.
+
+### Deterministic re-run (A3-E6)
+
+The numbers above come from the multithreaded, non-bit-exact capture (Q/K trace `f7d05dc4...`, V trace `3ae8aeda...`). A3-E6 re-ran the same example on a deterministic single-thread capture taken in one pass (Q/K `7c23b20d...`, V `6137f4d2...`, byte-identical over three captures; see `evidence/a3-certified-softmax/e6-deterministic-prefill-qwen3-f/`). Mean over the 768 records, layer "all"; the old column is the one quoted above. The verdict is unchanged; the largest change in this table is 0.0270. 0 soundness violations on the new trace.
+
+| variant | eps (rho) | rows read (old -> new) |
+|---|---|---|
+| value_radius_centered | 5e-1 | 1.0000 -> 1.0000 |
+| value_radius_centered | 1e-1 | 1.0000 -> 1.0000 |
+| value_radius_centered | 1e-2 | 1.0000 -> 1.0000 |
+| value_radius_suffix | 5e-1 | 0.9701 -> 0.9431 |
+| value_radius_suffix | 1e-1 | 1.0000 -> 1.0000 |
+| value_radius_suffix | 1e-2 | 1.0000 -> 1.0000 |
+| value_radius_uncentered | 5e-1 | 1.0000 -> 1.0000 |
+| value_radius_uncentered | 1e-1 | 1.0000 -> 1.0000 |
+| value_radius_uncentered | 1e-2 | 1.0000 -> 1.0000 |
+
+With K and V from the same pass the loosest-budget suffix-centered cell reads fewer rows than before (0.943 vs 0.970 of rows overall; layer 13: 0.836 vs 0.917), the largest observed output error / certificate ratio is 0.805 (old 0.853); every other cell still reads 100 % of rows. Output quality at such budgets remains unmeasured.

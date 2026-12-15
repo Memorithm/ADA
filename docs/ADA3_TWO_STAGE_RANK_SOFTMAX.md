@@ -103,3 +103,15 @@ bottleneck.
 Scope: one small model, 3 layers × 4 heads, n ≤ 512, prefill captures, one
 slice (a second CPU capture of the same inputs gave the same table to ≤ 0.01);
 longer contexts, decode steps and other models untested.
+
+### Deterministic re-run (A3-E6)
+
+The numbers above come from the multithreaded, non-bit-exact capture (Q/K trace `f7d05dc4...`). A3-E6 re-ran the same example on a deterministic single-thread capture taken in one pass (Q/K `7c23b20d...`, byte-identical over three captures; see `evidence/a3-certified-softmax/e6-deterministic-prefill-qwen3-f/`). Mean over the 768 records, layer "all"; the old column is the one quoted above. The verdict is unchanged; the largest change in this table is 0.0003. 0 soundness violations on the new trace.
+
+| variant | eps | rows read (old -> new) | cost (old -> new) |
+|---|---|---|---|
+| two_stage_r2_16 | 1e-2 | 0.9969 -> 0.9969 | 1.2540 -> 1.2539 |
+| two_stage_r2_8 | 1e-2 | 0.9994 -> 0.9994 | 1.1244 -> 1.1243 |
+| two_stage_r4_16 | 1e-2 | 0.9969 -> 0.9969 | 1.2547 -> 1.2546 |
+| two_stage_r4_32 | 1e-2 | 0.9622 -> 0.9625 | 1.5061 -> 1.5063 |
+| two_stage_r8_32 | 1e-2 | 0.9623 -> 0.9625 | 1.5089 -> 1.5091 |

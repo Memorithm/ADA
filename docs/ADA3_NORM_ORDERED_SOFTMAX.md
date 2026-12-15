@@ -105,3 +105,11 @@ Q/K RMS normalization also leaves little norm spread (CV 0.05–0.27). The
 synthetic gains above depended on log-normal key norms that this model does
 not exhibit. Scope: one small model, 3 layers × 4 heads, n ≤ 512, prefill
 captures; other models/longer contexts untested.
+
+### Deterministic re-run (A3-E6)
+
+The numbers above come from the multithreaded, non-bit-exact capture (Q/K trace `f7d05dc4...`). A3-E6 re-ran the same example on a deterministic single-thread capture taken in one pass (Q/K `7c23b20d...`, byte-identical over three captures; see `evidence/a3-certified-softmax/e6-deterministic-prefill-qwen3-f/`). Mean over the 768 records, layer "all"; the old column is the one quoted above. The verdict is unchanged; the largest change in this table is 0.0000. 0 soundness violations on the new trace.
+
+| variant | eps | rows read (old -> new) |
+|---|---|---|
+| norm_order | 1e-2 | 1.0000 -> 1.0000 |

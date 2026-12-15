@@ -124,3 +124,13 @@ reproduced here (selectivity is too low).
 Scope: one small model, 3 layers × 4 heads, n ≤ 512, prefill captures, one
 slice (a second CPU capture of the same inputs gave the same table to ≤ 0.01);
 longer contexts, decode steps and other models untested.
+
+### Deterministic re-run (A3-E6)
+
+The numbers above come from the multithreaded, non-bit-exact capture (Q/K trace `f7d05dc4...`). A3-E6 re-ran the same example on a deterministic single-thread capture taken in one pass (Q/K `7c23b20d...`, byte-identical over three captures; see `evidence/a3-certified-softmax/e6-deterministic-prefill-qwen3-f/`). Mean over the 768 records, layer "all"; the old column is the one quoted above. The verdict is unchanged; the largest change in this table is 0.0065. 0 soundness violations on the new trace.
+
+| variant | eps | rows read (old -> new) | cost (old -> new) |
+|---|---|---|---|
+| quant_screen_b4 | 1e-2 | 0.9833 -> 0.9824 | 1.2333 -> 1.2324 |
+| quant_screen_b6 | 1e-2 | 0.8622 -> 0.8600 | 1.2372 -> 1.2350 |
+| quant_screen_b8 | 1e-2 | 0.6468 -> 0.6403 | 1.1468 -> 1.1403 |
