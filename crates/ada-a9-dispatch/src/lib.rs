@@ -153,6 +153,7 @@ pub fn execute_all_plans(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ada_a4_entmax_bnb::entmax_threshold_bracket;
 
     fn qk_case(
         query: [f64; 2],
@@ -264,5 +265,73 @@ mod tests {
         let mass: f64 = outcome.distribution.probabilities.iter().copied().sum();
         assert_close(mass, 1.0, 4.0e-15);
         assert_close(outcome.distribution.probabilities[0], 1.0, 2.0e-15);
+    }
+
+    fn next_up_positive(value: f64) -> f64 {
+        f64::from_bits(value.to_bits() + 1)
+    }
+
+    fn max_abs(scores: &[f64]) -> f64 {
+        scores.iter().fold(0.0_f64, |acc, &s| acc.max(s.abs()))
+    }
+
+    fn selector_plan(scores: &[f64], alpha: f64) -> ExecutionPlan {
+        // Large size, page geometry present: only the magnitude rule can force Dense.
+        let signals = PlanSignals {
+            key_count: 4096,
+            head_dim: 64,
+            page_size: 128,
+            max_abs_logit: max_abs(scores),
+            alpha,
+        };
+        select_plan(&signals).unwrap().0
+    }
+
+    #[test]
+    fn selector_goes_dense_whenever_the_a4_bracket_collapses() {
+        // Cross-check of the selector's magnitude rule against the A4 solver it
+        // claims to guard: for scaled maxima around the 0.5-ulp binade edge, if
+        // A4 takes the single-step collapse bracket then A9 must pick Dense.
+        let edge = 2.0_f64.powi(51);
+        for alpha in [1.25, 1.5, 2.0] {
+            let scale = alpha - 1.0;
+            for factor in [0.25, 0.5, 0.9, 0.999, 1.0, 1.001, 2.0, 16.0, 1.0e6] {
+                let top = edge / scale * factor;
+                let scores = [top, top * 0.5, -top, 1.0];
+                let max_scaled = scores
+                    .iter()
+                    .map(|&score| scale * score)
+                    .fold(f64::NEG_INFINITY, f64::max);
+                let ulp = next_up_positive(max_scaled) - max_scaled;
+                let bracket = entmax_threshold_bracket(&scores, alpha).unwrap();
+                if ulp >= 0.5 {
+                    // A4 collapse path: one representable step below m.
+                    assert!(bracket.lower < bracket.upper);
+                    assert!(bracket.upper - bracket.lower <= ulp);
+                    assert_eq!(
+                        selector_plan(&scores, alpha),
+                        ExecutionPlan::Dense,
+                        "alpha {alpha} factor {factor}"
+                    );
+                } else {
+                    // Regular path keeps the nominal [m-1, m] bracket.
+                    assert!(bracket.upper - bracket.lower <= 1.0);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn selector_magnitude_rule_is_a_conservative_superset_of_a4_collapse() {
+        // A4 tests the signed maximum; the selector tests max |logit|. A huge
+        // negative logit next to a small positive maximum does not collapse the
+        // A4 bracket, yet the selector still falls back to Dense. Dense is the
+        // safe direction, and the distribution stays equal to the dense oracle.
+        let scores = [-1.0e17, 1.0, 0.5];
+        let bracket = entmax_threshold_bracket(&scores, 2.0).unwrap();
+        // Bisection stays inside the nominal bracket [m - 1, m] = [0, 1].
+        assert!(bracket.lower >= 0.0 && bracket.upper <= 1.0);
+        assert!(bracket.upper - bracket.lower <= 1.0);
+        assert_eq!(selector_plan(&scores, 2.0), ExecutionPlan::Dense);
     }
 }

@@ -67,8 +67,11 @@ impl PlanSignals {
     fn extreme_magnitude(&self) -> bool {
         let scale = self.alpha - 1.0;
         let max_scaled = scale * self.max_abs_logit.abs();
-        // ulp(max_scaled) >= 0.5 mirrors the A4 collapse threshold exactly:
-        // one ulp above 0.5 makes the nominal initial bracket unresolvable.
+        // ulp(max_scaled) >= 0.5 uses the A4 collapse threshold. A4 evaluates it
+        // on the signed maximum of the scaled scores, while this check uses the
+        // largest absolute logit, so it triggers whenever A4's bracket collapses
+        // and can also trigger when only a large negative logit is present
+        // (a conservative superset that falls back to Dense).
         if !max_scaled.is_finite() || max_scaled <= 0.0 {
             return false;
         }
@@ -225,6 +228,231 @@ mod tests {
 
         let mut s = signals(100, 4);
         s.max_abs_logit = f64::INFINITY;
+        assert!(select_plan(&s).is_err());
+    }
+
+    /// Exact power of two. `2.0_f64.powi` is not exact under Miri, which
+    /// returned a value two ulps above 2^51 and broke the boundary checks.
+    fn pow2(exponent: i32) -> f64 {
+        // 2^exponent for 0 <= exponent < 1023: biased exponent field, zero mantissa.
+        let biased = u64::try_from(1023 + exponent).expect("exponent in range");
+        f64::from_bits(biased << 52)
+    }
+
+    fn next_down_positive(value: f64) -> f64 {
+        f64::from_bits(value.to_bits() - 1)
+    }
+
+    fn plan_of(s: &PlanSignals) -> ExecutionPlan {
+        select_plan(s).unwrap().0
+    }
+
+    #[test]
+    fn key_count_crossover_is_exactly_256() {
+        assert_eq!(plan_of(&signals(255, 1)), ExecutionPlan::Dense);
+        assert_ne!(plan_of(&signals(256, 1)), ExecutionPlan::Dense);
+        assert_eq!(plan_of(&signals(1, 1)), ExecutionPlan::Dense);
+    }
+
+    #[test]
+    fn page_ratio_threshold_is_exactly_eight_with_floor_division() {
+        // 256 / 32 = 8 pages -> ContentAware; 256 / 33 floors to 7 -> Hierarchical.
+        assert_eq!(plan_of(&signals(256, 32)), ExecutionPlan::ContentAware);
+        assert_eq!(plan_of(&signals(256, 33)), ExecutionPlan::Hierarchical);
+        // A page larger than the key set floors to 0 pages and stays valid.
+        assert_eq!(plan_of(&signals(256, 10_000)), ExecutionPlan::Hierarchical);
+        assert_eq!(
+            plan_of(&signals(256, usize::MAX)),
+            ExecutionPlan::Hierarchical
+        );
+        // page_size == 0 never reaches the division.
+        assert_eq!(plan_of(&signals(usize::MAX, 0)), ExecutionPlan::Dense);
+    }
+
+    #[test]
+    fn extreme_magnitude_boundary_is_the_half_ulp_binade() {
+        // alpha = 2: scaled maximum equals the logit. ulp(2^51) = 0.5 is the
+        // first binade at or above the collapse threshold; ulp(2^51 - ulp) = 0.25.
+        let boundary = pow2(51);
+        let mut s = signals(4096, 128);
+
+        s.max_abs_logit = boundary;
+        assert_eq!(plan_of(&s), ExecutionPlan::Dense);
+        s.max_abs_logit = next_down_positive(boundary);
+        assert_eq!(plan_of(&s), ExecutionPlan::ContentAware);
+
+        // The check is symmetric in the sign of the logit.
+        s.max_abs_logit = -boundary;
+        assert_eq!(plan_of(&s), ExecutionPlan::Dense);
+        s.max_abs_logit = -next_down_positive(boundary);
+        assert_eq!(plan_of(&s), ExecutionPlan::ContentAware);
+
+        // alpha - 1 scales the logit before the ulp test: at alpha = 1.5 the
+        // boundary moves to 2^52.
+        s.alpha = 1.5;
+        s.max_abs_logit = pow2(52);
+        assert_eq!(plan_of(&s), ExecutionPlan::Dense);
+        s.max_abs_logit = next_down_positive(pow2(52));
+        assert_eq!(plan_of(&s), ExecutionPlan::ContentAware);
+    }
+
+    #[test]
+    fn extreme_magnitude_handles_zero_and_largest_finite_values() {
+        let mut s = signals(4096, 128);
+        s.max_abs_logit = 0.0;
+        assert_eq!(plan_of(&s), ExecutionPlan::ContentAware);
+        s.max_abs_logit = -0.0;
+        assert_eq!(plan_of(&s), ExecutionPlan::ContentAware);
+        // f64::MAX: the incremented bit pattern is infinity, and the
+        // difference is still above the threshold, so Dense is selected.
+        s.max_abs_logit = f64::MAX;
+        assert_eq!(plan_of(&s), ExecutionPlan::Dense);
+        // Same at the smallest alpha above 1, where the scaled product is
+        // far below f64::MAX but still above the collapse threshold.
+        s.alpha = 1.0 + f64::EPSILON;
+        assert_eq!(plan_of(&s), ExecutionPlan::Dense);
+    }
+
+    #[test]
+    fn extreme_magnitude_takes_precedence_over_the_size_rules() {
+        let mut s = signals(1, 0);
+        s.max_abs_logit = 1.0e200;
+        let (plan, rationale) = select_plan(&s).unwrap();
+        assert_eq!(plan, ExecutionPlan::Dense);
+        assert!(rationale.0.contains("degenerate magnitude"));
+        // Below the crossover the size rule, not the magnitude rule, answers.
+        s.max_abs_logit = 12.0;
+        let (_, rationale) = select_plan(&s).unwrap();
+        assert!(rationale.0.contains("below the measured crossover"));
+        // No page geometry has its own rationale.
+        let (_, rationale) = select_plan(&signals(1024, 0)).unwrap();
+        assert!(rationale.0.contains("no page geometry"));
+    }
+
+    #[test]
+    fn validation_rejects_every_malformed_signal() {
+        let ok = signals(1024, 64);
+        assert!(select_plan(&ok).is_ok());
+
+        let mut s = ok;
+        s.head_dim = 0;
+        assert!(select_plan(&s).is_err());
+
+        for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            let mut s = ok;
+            s.max_abs_logit = bad;
+            assert!(select_plan(&s).is_err(), "max_abs_logit {bad}");
+        }
+        for bad in [
+            f64::NAN,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            1.0,
+            0.0,
+            -1.5,
+            next_down_positive(1.0),
+            2.0 + f64::EPSILON * 2.0,
+        ] {
+            let mut s = ok;
+            s.alpha = bad;
+            assert!(select_plan(&s).is_err(), "alpha {bad}");
+        }
+        for good in [1.0 + f64::EPSILON, 1.5, 2.0] {
+            let mut s = ok;
+            s.alpha = good;
+            assert!(select_plan(&s).is_ok(), "alpha {good}");
+        }
+    }
+
+    #[test]
+    fn deterministic_sweep_obeys_the_rule_table_for_every_signal() {
+        // Fixed xorshift stream: no external dependencies, reproducible.
+        let mut state = 0x9E37_79B9_7F4A_7C15_u64;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        for _ in 0..4096 {
+            let key_count = usize::try_from(next() % 8192).unwrap() + 1;
+            let page_size = usize::try_from(next() % 600).unwrap();
+            let exponent = i32::try_from(next() % 120).unwrap() - 20;
+            let max_abs_logit = 1.5_f64.powi(exponent) * if next() % 2 == 0 { 1.0 } else { -1.0 };
+            #[allow(clippy::cast_precision_loss)]
+            let alpha = 1.0 + (1 + next() % 1000) as f64 / 1000.0;
+            let s = PlanSignals {
+                key_count,
+                head_dim: 64,
+                page_size,
+                max_abs_logit,
+                alpha,
+            };
+            let first = select_plan(&s).unwrap();
+            assert_eq!(first, select_plan(&s).unwrap());
+
+            let extreme = {
+                let scaled = (alpha - 1.0) * max_abs_logit.abs();
+                scaled.is_finite()
+                    && scaled > 0.0
+                    && f64::from_bits(scaled.to_bits() + 1) - scaled >= 0.5
+            };
+            let expected = if extreme || key_count < 256 || page_size == 0 {
+                ExecutionPlan::Dense
+            } else if key_count / page_size >= 8 {
+                ExecutionPlan::ContentAware
+            } else {
+                ExecutionPlan::Hierarchical
+            };
+            assert_eq!(first.0, expected, "{s:?}");
+            // The current rule table never emits paged branch-and-bound.
+            assert_ne!(first.0, ExecutionPlan::PagedBranchAndBound);
+        }
+    }
+
+    #[test]
+    fn signals_from_case_extracts_shape_and_largest_absolute_logit() {
+        let case = AttentionCase {
+            logits: vec![1.0, -7.5, 3.0, 0.0],
+            values: vec![0.0; 8],
+            head_dim: 2,
+        };
+        let s = signals_from_case(&case, 1.5, 16).unwrap();
+        assert_eq!(s.key_count, 4);
+        assert_eq!(s.head_dim, 2);
+        assert_eq!(s.page_size, 16);
+        assert!((s.max_abs_logit - 7.5).abs() < f64::EPSILON);
+        assert!((s.alpha - 1.5).abs() < f64::EPSILON);
+    }
+
+    #[test]
+    fn signals_from_case_rejects_invalid_cases_before_selection() {
+        let valid = AttentionCase {
+            logits: vec![1.0, 2.0],
+            values: vec![0.0; 4],
+            head_dim: 2,
+        };
+        assert!(signals_from_case(&valid, 2.0, 0).is_ok());
+
+        let mut empty = valid.clone();
+        empty.logits.clear();
+        empty.values.clear();
+        assert!(signals_from_case(&empty, 2.0, 0).is_err());
+
+        let mut zero_dim = valid.clone();
+        zero_dim.head_dim = 0;
+        assert!(signals_from_case(&zero_dim, 2.0, 0).is_err());
+
+        let mut wrong_values = valid.clone();
+        wrong_values.values.pop();
+        assert!(signals_from_case(&wrong_values, 2.0, 0).is_err());
+
+        let mut non_finite = valid.clone();
+        non_finite.logits[0] = f32::NAN;
+        assert!(signals_from_case(&non_finite, 2.0, 0).is_err());
+
+        // An out-of-range alpha passes the bridge but fails selection.
+        let s = signals_from_case(&valid, 3.0, 0).unwrap();
         assert!(select_plan(&s).is_err());
     }
 }
