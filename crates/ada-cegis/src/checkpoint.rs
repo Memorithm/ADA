@@ -418,7 +418,11 @@ impl CegisCheckpoint {
         }
     }
 
-    /// Decode and validate a canonical mid-run checkpoint.
+    /// Strictly decode and validate a canonical mid-run checkpoint.
+    ///
+    /// The input must be exactly the text produced by
+    /// `[Self::to_canonical_text]`; any other spelling of the same checkpoint is
+    /// rejected.
     ///
     /// # Errors
     ///
@@ -509,6 +513,11 @@ impl CegisCheckpoint {
             ]),
         };
         checkpoint.validate_invariants()?;
+        if checkpoint.to_canonical_text() != text {
+            return Err(CegisError::InvalidCheckpoint(
+                "text is not in canonical form".into(),
+            ));
+        }
         Ok(checkpoint)
     }
 

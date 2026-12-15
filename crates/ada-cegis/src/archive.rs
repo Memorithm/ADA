@@ -293,7 +293,11 @@ impl CegisRunArchive {
         text
     }
 
-    /// Decode and validate a canonical run archive.
+    /// Strictly decode and validate a canonical run archive.
+    ///
+    /// The input must be exactly the text produced by
+    /// `[Self::to_canonical_text]`; any other spelling of the same archive is
+    /// rejected.
     ///
     /// # Errors
     ///
@@ -327,6 +331,11 @@ impl CegisRunArchive {
             search_surviving: search[6],
         };
         archive.validate_invariants()?;
+        if archive.to_canonical_text() != text {
+            return Err(CegisError::InvalidArtifact(
+                "text is not in canonical form".into(),
+            ));
+        }
         Ok(archive)
     }
 
