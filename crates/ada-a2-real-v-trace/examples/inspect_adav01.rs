@@ -17,6 +17,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "usage: inspect_adav01 <trace.adav>",
         )
     })?;
+    if env::args_os().nth(2).is_some() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "unexpected extra command-line argument; usage: inspect_adav01 <trace.adav>",
+        )
+        .into());
+    }
 
     let corpus = read_value_trace_file(path)?;
 

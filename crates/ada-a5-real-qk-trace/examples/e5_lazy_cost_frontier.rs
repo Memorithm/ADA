@@ -451,6 +451,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "usage: e5_lazy_cost_frontier <trace.adaqk>",
         )
     })?;
+    if env::args_os().nth(2).is_some() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "unexpected extra command-line argument; usage: e5_lazy_cost_frontier <trace.adaqk>",
+        )
+        .into());
+    }
 
     let corpus = read_trace_file(path)?;
     let metadata = corpus.metadata();

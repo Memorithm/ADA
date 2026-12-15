@@ -371,6 +371,12 @@ fn main() -> Result<(), String> {
         .nth(1)
         .map(PathBuf::from)
         .ok_or_else(|| "usage: e4_trace_replay <trace.adaqk>".to_owned())?;
+    if env::args_os().nth(2).is_some() {
+        return Err(
+            "unexpected extra command-line argument; usage: e4_trace_replay <trace.adaqk>"
+                .to_owned(),
+        );
+    }
     let corpus = read_trace_file(&trace_path).map_err(|error| error.to_string())?;
     let metadata = corpus.metadata();
 
